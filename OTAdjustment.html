@@ -254,6 +254,7 @@
       <div class="log-header">
         <h3 id="logTitle">Adjustment Log</h3>
         <span class="log-summary" id="logSummary"></span>
+        <input type="text" id="logSearch" class="no-print" placeholder="Filter by name or badge…" style="width:190px;"/>
         <label class="no-print" for="typeFilter" style="font-size:12px;font-weight:600;">Type</label>
         <select id="typeFilter" class="no-print" style="width:auto;">
           <option value="">All</option>
@@ -667,8 +668,11 @@
     const month = currentMonth();
     const year  = currentYear();
     const typeF = document.getElementById('typeFilter').value;
+    const q     = document.getElementById('logSearch').value.trim().toLowerCase();
     const rows  = _allAdjustments.filter(a => a.month === month && a.year === year
-      && (!typeF || (a.otType || 'Regular') === typeF));
+      && (!typeF || (a.otType || 'Regular') === typeF)
+      && (!q || String(a.badge || '').toLowerCase().includes(q)
+             || String(a.staffName || '').toLowerCase().includes(q)));
 
     const monthName = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' });
     document.getElementById('logTitle').textContent = `Adjustment Log — ${monthName} ${year}`;
@@ -681,7 +685,7 @@
     const tbody = document.getElementById('logBody');
     if (!rows.length) {
       tbody.innerHTML = `<tr><td colspan="10" class="empty-log">
-        No ${typeF ? esc(typeF) + ' ' : ''}adjustments recorded for ${monthName} ${year}.
+        No ${typeF || q ? 'matching ' : ''}adjustments recorded for ${monthName} ${year}.
       </td></tr>`;
       return;
     }
@@ -797,6 +801,7 @@
   window.undoAllDone      = undoAllDone;
 
   document.getElementById('typeFilter').addEventListener('change', renderLog);
+  document.getElementById('logSearch').addEventListener('input', renderLog);
   document.getElementById('monthSel').addEventListener('change', () => {
     if (_logLoaded) renderLog();
     if (_foundStaff) renderStaffCard(_foundStaff);
