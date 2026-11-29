@@ -254,6 +254,12 @@
       <div class="log-header">
         <h3 id="logTitle">Adjustment Log</h3>
         <span class="log-summary" id="logSummary"></span>
+        <label class="no-print" for="typeFilter" style="font-size:12px;font-weight:600;">Type</label>
+        <select id="typeFilter" class="no-print" style="width:auto;">
+          <option value="">All</option>
+          <option value="Regular">Regular</option>
+          <option value="Business OT">Business OT</option>
+        </select>
         <button class="btn-ghost no-print" onclick="undoAllDone()">↩ Undo All</button>
       </div>
       <div class="table-wrap">
@@ -660,7 +666,9 @@
   function renderLog() {
     const month = currentMonth();
     const year  = currentYear();
-    const rows  = _allAdjustments.filter(a => a.month === month && a.year === year);
+    const typeF = document.getElementById('typeFilter').value;
+    const rows  = _allAdjustments.filter(a => a.month === month && a.year === year
+      && (!typeF || (a.otType || 'Regular') === typeF));
 
     const monthName = new Date(year, month - 1, 1).toLocaleString('default', { month: 'long' });
     document.getElementById('logTitle').textContent = `Adjustment Log — ${monthName} ${year}`;
@@ -673,7 +681,7 @@
     const tbody = document.getElementById('logBody');
     if (!rows.length) {
       tbody.innerHTML = `<tr><td colspan="10" class="empty-log">
-        No adjustments recorded for ${monthName} ${year}.
+        No ${typeF ? esc(typeF) + ' ' : ''}adjustments recorded for ${monthName} ${year}.
       </td></tr>`;
       return;
     }
@@ -788,6 +796,7 @@
   window.toggleDone       = toggleDone;
   window.undoAllDone      = undoAllDone;
 
+  document.getElementById('typeFilter').addEventListener('change', renderLog);
   document.getElementById('monthSel').addEventListener('change', () => {
     if (_logLoaded) renderLog();
     if (_foundStaff) renderStaffCard(_foundStaff);
