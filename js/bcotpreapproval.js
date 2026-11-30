@@ -6,12 +6,18 @@
   // Location options for BC OT
   const BC_LOCATIONS = ["Oncology", "NSTC", "ACC"];
 
-  // Which Business Center area this form is for: BCOT, BCOT1 or BCOT2, passed
-  // by the rota page as ?area=. Anything else falls back to BCOT.
-  const BC_AREA = (() => {
+  // Business Center areas that can be merged into one form: BCOT, BCOT1, BCOT2.
+  // The rota page passes ?area= to pre-tick one; the user can tick several.
+  const BC_AREAS = ['BCOT', 'BCOT1', 'BCOT2'];
+  const BC_AREA_DEFAULT = (() => {
     const a = (new URLSearchParams(location.search).get('area') || '').trim().toUpperCase();
-    return /^BCOT[12]?$/.test(a) ? a : 'BCOT';
+    return BC_AREAS.includes(a) ? a : 'BCOT';
   })();
+  function selectedAreas() {
+    const v = [...document.querySelectorAll('.area-chk:checked')].map(c => c.value);
+    return v.length ? v : [BC_AREA_DEFAULT];
+  }
+  const areasLabel = () => selectedAreas().join(' + ');
 
   // Detect BC location(s) by scanning all assigned duty names.
   // Collects every matching location across all days, then joins with "/".
@@ -45,13 +51,16 @@
 
   // ── Release picker ────────────────────────────────────────────────────────
   let _selectedReleaseId = null;
+  let _selectedReleaseArea = null;
 
   async function pickRelease() {
     const key = (window.BCOT_APP_KEY||'').trim();
     if (!key) { showStatus("config.js not found.", false); return; }
     const month = Number(document.getElementById("monthSel").value);
     const year  = Number(document.getElementById("yearSel").value) || new Date().getFullYear();
-    const area  = BC_AREA;
+    const sel = selectedAreas();
+    if (sel.length !== 1) { showStatus("Pick Release works with one area ticked. Untick the others first.", false); return; }
+    const area  = sel[0];
     const docId = `${year}-${String(month).padStart(2,'0')}`;
 
     showStatus("Fetching releases…");
@@ -71,14 +80,14 @@
     const monthName = new Date(year, month-1, 1).toLocaleString('default', {month:'long'});
     let bodyHtml = '';
     if (!releases.length) {
-      bodyHtml = `<div class="rel-empty">No releases saved for ${BC_AREA} — ${monthName} ${year}.<br>Save a release from the Rota page first.</div>`;
+      bodyHtml = `<div class="rel-empty">No releases saved for ${area} — ${monthName} ${year}.<br>Save a release from the Rota page first.</div>`;
     } else {
       [...releases].reverse().forEach(r => {
         const date = r.savedAt ? new Date(r.savedAt).toLocaleString() : '—';
         const note = r.note ? `<span style="color:#374151;"> — ${r.note}</span>` : '';
         bodyHtml += `<div class="rel-item" onclick="applyRelease('${r.id}')">
           <div>
-            <div class="rel-item-name">Release #${r.releaseNum} — ${BC_AREA}-${monthName.slice(0,3)}</div>
+            <div class="rel-item-name">Release #${r.releaseNum} — ${area}-${monthName.slice(0,3)}</div>
             <div class="rel-item-meta">${date}${note} &nbsp;·&nbsp; ${r.staffCount||'?'} staff</div>
           </div>
           <button class="rel-item-btn">Load</button>
@@ -88,7 +97,7 @@
 
     backdrop.innerHTML = `<div class="rel-modal">
       <div class="rel-modal-head">
-        <span>Pick Release — ${BC_AREA} / ${monthName} ${year}</span>
+        <span>Pick Release — ${area} / ${monthName} ${year}</span>
         <button class="rel-modal-close" onclick="document.getElementById('relPickerBackdrop').remove()">✕</button>
       </div>
       <div class="rel-modal-body">${bodyHtml}</div>
@@ -96,12 +105,13 @@
     document.body.appendChild(backdrop);
 
     if (releases.length) showStatus('');
-    else showStatus(`No releases found for ${BC_AREA} ${monthName} ${year}.`, false);
+    else showStatus(`No releases found for ${area} ${monthName} ${year}.`, false);
   }
 
   async function applyRelease(releaseId) {
     document.getElementById('relPickerBackdrop')?.remove();
     _selectedReleaseId = releaseId;
+    _selectedReleaseArea = selectedAreas()[0];
     await loadAndBuild();
   }
 
@@ -351,12 +361,21 @@
     });
   }
 
-  async function _loadFormData(key, area, month, year) {
-    try {
-      const docId = `${year}-${String(month).padStart(2,'0')}`;
-      const snap = await window.FB.getDoc(formDataRef(key, area, docId));
-      return snap.exists() ? (snap.data().rows || {}) : null;
-    } catch(e) { console.warn('[BCOT] loadFormData:', e); return null; }
+  // Merge saved loc/just from every selected area (first non-empty value wins)
+  async function _loadFormData(key, areas, month, year) {
+    const out = {};
+    const docId = `${year}-${String(month).padStart(2,'0')}`;
+    for (const area of areas) {
+      try {
+        const snap = await window.FB.getDoc(formDataRef(key, area, docId));
+        const rows = snap.exists() ? (snap.data().rows || {}) : {};
+        Object.entries(rows).forEach(([badge, v]) => {
+          const cur = out[badge] || { loc:'', just:'' };
+          out[badge] = { loc: cur.loc || v.loc || '', just: cur.just || v.just || '' };
+        });
+      } catch(e) { console.warn('[BCOT] loadFormData:', e); }
+    }
+    return out;
   }
 
   function _mergeFormData(rows, savedRows) {
@@ -376,15 +395,21 @@
     const month = Number(document.getElementById('monthSel').value);
     const year  = Number(document.getElementById('yearSel').value) || new Date().getFullYear();
     const docId = `${year}-${String(month).padStart(2,'0')}`;
-    const rowsData = {};
+    // Each row is saved under every area it belongs to
+    const byArea = {};
     _cachedRows.forEach(r => {
-      if (r.badge && r.badge !== '—') rowsData[r.badge] = { loc: r.loc || '', just: r.just || '' };
+      if (!r.badge || r.badge === '—') return;
+      (r.areas || []).forEach(a => {
+        (byArea[a] = byArea[a] || {})[r.badge] = { loc: r.loc || '', just: r.just || '' };
+      });
     });
     try {
       showStatus('Saving to cloud…');
-      // merge:true — this save only covers the currently-loaded role group's badges;
+      // merge:true — a save only covers the currently-loaded role group's badges;
       // a plain (non-merge) setDoc would wipe out the other group's saved picks.
-      await window.FB.setDoc(formDataRef(key, BC_AREA, docId), { rows: rowsData }, { merge:true });
+      for (const [a, rowsData] of Object.entries(byArea)) {
+        await window.FB.setDoc(formDataRef(key, a, docId), { rows: rowsData }, { merge:true });
+      }
       showStatus('Saved ✅ — other users will see this on next load.');
     } catch(e) { showStatus('Save failed: '+(e?.message||e), false); }
   }
@@ -432,21 +457,28 @@
     };
 
     showStatus("Loading from cloud…");
-    let payload;
+    const areas = selectedAreas();
+    const payloads = {};   // area -> payload
     try {
-      const area = BC_AREA;
-      if (_selectedReleaseId) {
-        const snap = await window.FB.getDoc(releaseDocRef(key, area, _selectedReleaseId));
-        if (!snap.exists()) { showStatus('Release not found in cloud.', false); _selectedReleaseId=null; return; }
-        payload = snap.data();
-        _selectedReleaseId = null;
-      } else {
-        const docId = `${year}-${String(month).padStart(2,'0')}`;
-        const snap  = await window.FB.getDoc(monthRef(key, area, docId));
-        if (!snap.exists()) { showStatus(`No monthly rota for ${BC_AREA} ${year}/${String(month).padStart(2,'0')}.`, false); return; }
-        payload = snap.data();
+      const docId = `${year}-${String(month).padStart(2,'0')}`;
+      for (const area of areas) {
+        if (_selectedReleaseId && area === _selectedReleaseArea) {
+          const snap = await window.FB.getDoc(releaseDocRef(key, area, _selectedReleaseId));
+          if (!snap.exists()) { showStatus('Release not found in cloud.', false); _selectedReleaseId=null; return; }
+          payloads[area] = snap.data();
+        } else {
+          const snap = await window.FB.getDoc(monthRef(key, area, docId));
+          if (!snap.exists()) {
+            if (areas.length === 1) { showStatus(`No monthly rota for ${area} ${year}/${String(month).padStart(2,'0')}.`, false); return; }
+            showStatus(`No monthly rota for ${area} — skipped.`, false);
+            continue;
+          }
+          payloads[area] = snap.data();
+        }
       }
+      _selectedReleaseId = null; _selectedReleaseArea = null;
     } catch(e) { console.error(e); showStatus("Load failed: "+(e?.message||e), false); return; }
+    if (!Object.keys(payloads).length) return;
 
     // Update period label
     const monthName = new Date(year, month-1, 1).toLocaleString('default', {month:'long'});
@@ -456,12 +488,14 @@
     const staffRecs = (() => { try{ return JSON.parse(localStorage.getItem(STAFF_KEY)||"[]")||[]; }catch{ return []; } })();
     const duties    = (() => { try{ return JSON.parse(localStorage.getItem(DUTIES_KEY)||"{}"); }catch{ return {}; } })();
 
+    // Build rows per area, then merge staff who appear in more than one area
+    const merged = new Map();   // name -> row
+    for (const [area, payload] of Object.entries(payloads)) {
     // Fetch approved extensions (Firebase-approved takes priority over manual entry)
-    const extMap = await fetchGrantedExtensions(month, year, BC_AREA);
+    const extMap = await fetchGrantedExtensions(month, year, area);
 
     // Filter to BC schedule rows only — for BC, all hours = overtime
     const records = Array.isArray(payload.records) ? payload.records : [];
-    const rows = [];
     records.forEach(rec => {
       if ((rec.schedType||'') !== 'BC') return;  // only BC rows
       const name = (rec.staffName||'').trim(); if (!name) return;
@@ -487,24 +521,35 @@
       }
 
       if (combined <= 0) return;
-      rows.push({ name, badge, hours: combined, loc: location, just: BC_JUSTIFICATION });
+      const prev = merged.get(name);
+      if (prev) {
+        prev.hours += combined;
+        prev.areas.push(area);
+        prev.loc = [...new Set([...prev.loc.split('/'), ...location.split('/')].filter(Boolean))]
+                     .sort((a,b) => BC_LOCATIONS.indexOf(a) - BC_LOCATIONS.indexOf(b)).join('/');
+      } else {
+        merged.set(name, { name, badge, hours: combined, loc: location, just: BC_JUSTIFICATION, areas: [area] });
+      }
     });
+    }
+    const rows = [...merged.values()].sort((a,b) => a.name.localeCompare(b.name));
 
     if (!rows.length) {
-      showStatus(`No BC ${roleLabel} with hours found. Make sure rows in the rota have schedule type set to BC.`, false);
+      showStatus(`No BC ${roleLabel} with hours found in ${areasLabel()}. Make sure rows in the rota have schedule type set to BC.`, false);
       return;
     }
 
-    const _saved    = await _loadFormData(key, BC_AREA, month, year);
+    const _saved    = await _loadFormData(key, Object.keys(payloads), month, year);
     const finalRows = _mergeFormData(rows, _saved);
 
     buildForm(finalRows, meta);
     _cachedRows = finalRows; _cachedMeta = meta;
-    showStatus(`BC OT form built — ${finalRows.length} ${roleLabel} | ${Math.ceil(finalRows.length / (parseInt(document.getElementById('rowsPage1').value,10)||18)) || 1} page(s) ✅`);
+    showStatus(`BC OT form built (${Object.keys(payloads).join(' + ')}) — ${finalRows.length} ${roleLabel} | ${Math.ceil(finalRows.length / (parseInt(document.getElementById('rowsPage1').value,10)||18)) || 1} page(s) ✅`);
   }
 
   // Init
   (function init(){
+    document.querySelectorAll('.area-chk').forEach(c => { c.checked = (c.value === BC_AREA_DEFAULT); });
     document.getElementById("monthSel").value = String(new Date().getMonth()+1);
     document.getElementById("yearSel").value  = String(new Date().getFullYear());
 
