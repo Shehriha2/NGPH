@@ -196,6 +196,12 @@
 <!-- Controls bar -->
 <div class="controls-bar">
   <span class="bc-badge">🏥 Business Center OT</span>
+  <label>Areas</label>
+  <span id="areaChecks" style="display:flex;gap:10px;align-items:center;">
+    <label style="font-weight:400;"><input type="checkbox" class="area-chk" value="BCOT"/> BCOT</label>
+    <label style="font-weight:400;"><input type="checkbox" class="area-chk" value="BCOT1"/> BCOT1</label>
+    <label style="font-weight:400;"><input type="checkbox" class="area-chk" value="BCOT2"/> BCOT2</label>
+  </span>
   <label>Staff Group</label>
   <select id="roleFilterSel">
     <option value="Pharmacist">Pharmacists</option>
@@ -325,6 +331,6 @@
 </script>
 
 <script src="js/preapproval_picker.js"></script>
-<script src="js/bcotpreapproval.js?v=2"></script>
+<script src="js/bcotpreapproval.js?v=3"></script>
 </body>
 </html>
