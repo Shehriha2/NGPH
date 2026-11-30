@@ -4371,11 +4371,44 @@
     // ── Event listeners ───────────────────────────────────────────────────────
     document.getElementById('nameWidth').addEventListener('input',applyColumnWidths);
     document.getElementById('dayWidth').addEventListener('input',applyColumnWidths);
+    // On month change: decide the release number for the area in the new month.
+    // No previous release saved for that area/month → R1. Otherwise ask whether
+    // this is the first release (R1) or a continuation (latest + 1).
+    async function promptReleaseForMonth() {
+      const area = getCurrentArea();
+      if (!area || area === 'ALL') return;
+      const key = (window.BCOT_APP_KEY || '').trim();
+      let rels = [];
+      if (key && window.FB) {
+        try {
+          const snap = await window.FB.getDoc(getReleasesIndexRef(key, area, monthDocId()));
+          rels = snap.exists() ? (snap.data().releases || []) : [];
+        } catch (e) { console.warn('[release] index load failed:', e); }
+      }
+      let next = 1;
+      if (rels.length) {
+        const last = Math.max(...rels.map(r => Number(r.releaseNum) || 0));
+        const monthName = MONTH_NAMES_SHORT[Number(document.getElementById('monthSelect').value)];
+        const isFirst = await showConfirmModal({
+          title: 'Is this the first release of the month?',
+          message: `${area} already has releases saved for ${monthName} (latest: R${last}).<br>`
+                 + `Yes → this will be <b>R1</b>. No → this will be <b>R${last + 1}</b>.`,
+          confirmLabel: 'Yes — first release (R1)',
+          cancelLabel: `No — R${last + 1}`
+        });
+        next = isFirst ? 1 : last + 1;
+      }
+      releaseNum = next;
+      saveReleaseNum(area, next);
+      updateRotaLabel();
+    }
+
     document.getElementById('monthSelect').addEventListener('change',()=>{
       updateTable(); updateRotaLabel();
       const _y=Number(document.getElementById('yearInput')?.value)||new Date().getFullYear();
       const _m=String(document.getElementById('monthSelect').value).padStart(2,'0');
       LockManager.onRotaChange(getCurrentArea(),`${_y}-${_m}`);
+      promptReleaseForMonth();
     });
     document.getElementById('yearInput')?.addEventListener('change', scheduleProposedRefresh);
     document.querySelector('#rotaTable tbody').addEventListener('change', scheduleProposedRefresh);
