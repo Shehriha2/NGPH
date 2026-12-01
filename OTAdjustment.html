@@ -265,7 +265,7 @@
         </select>
       </div>
       <div class="form-group">
-        <label>Justification / Notes</label>
+        <label>Justification / Notes <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#94a3b8;">(used when the sheet has no Justification column)</span></label>
         <input type="text" id="importNotes" value="Imported from sheet"/>
       </div>
       <div id="importPreview"></div>
@@ -569,29 +569,41 @@
   function buildImportPreview(rows) {
     const box = document.getElementById('importPreview');
     const norm = v => String(v ?? '').trim().toLowerCase();
-    // Find the Badge / Hours columns from the header row; fall back to columns A and B
-    const header = (rows[0] || []).map(norm);
-    let bi = header.findIndex(h => h.includes('badge'));
-    let hi = header.findIndex(h => h.includes('hour') || h === 'ot' || h.includes('overtime'));
-    let start = 1;
-    if (bi < 0 || hi < 0) { bi = 0; hi = 1; start = /^\d/.test(norm((rows[0]||[])[0])) ? 0 : 1; }
+    // Find the header row (within the first 15 rows) holding the Badge and Hours columns;
+    // fall back to columns A and B of the first row.
+    let bi = -1, hi = -1, ji = -1, start = 0;
+    for (let r = 0; r < Math.min(rows.length, 15); r++) {
+      const h = (rows[r] || []).map(norm);
+      const b = h.findIndex(x => x.includes('badge'));
+      const o = h.findIndex(x => x.includes('hour') || x === 'ot' || x.includes('overtime'));
+      if (b >= 0 && o >= 0) {
+        bi = b; hi = o; start = r + 1;
+        ji = h.findIndex(x => x.includes('justification') || x.includes('notes'));
+        break;
+      }
+    }
+    if (bi < 0) { bi = 0; hi = 1; start = /^\d/.test(norm((rows[0]||[])[0])) ? 0 : 1; }
 
     const staffByBadge = new Map(getStaffRecords().map(s => [String(s.badge || '').trim(), s]));
     const totals = new Map();   // badge -> hours (duplicates summed)
+    const justs  = new Map();   // badge -> justification from the sheet (if any)
     const bad = [];
     for (let i = start; i < rows.length; i++) {
       const badge = String(rows[i][bi] ?? '').trim().replace(/\.0+$/, '');
       const hours = parseFloat(String(rows[i][hi] ?? '').replace(',', '.'));
       if (!badge && !String(rows[i][hi] ?? '').trim()) continue;   // blank line
+      if (/total/i.test(badge)) break;                             // totals row — everything below is the footer
       if (!badge || !(hours > 0)) { bad.push(`Row ${i + 1}: ${esc(badge || '(no badge)')} / ${esc(rows[i][hi])}`); continue; }
       totals.set(badge, (totals.get(badge) || 0) + hours);
+      const j = ji >= 0 ? String(rows[i][ji] ?? '').trim() : '';
+      if (j && !justs.has(badge)) justs.set(badge, j);
     }
 
     _importRows = [];
     const unknown = [];
     totals.forEach((hours, badge) => {
       const staff = staffByBadge.get(badge);
-      if (staff) _importRows.push({ badge, hours, staff }); else unknown.push(badge);
+      if (staff) _importRows.push({ badge, hours, staff, just: justs.get(badge) || '' }); else unknown.push(badge);
     });
 
     if (!_importRows.length && !unknown.length && !bad.length) {
@@ -622,7 +634,7 @@
     if (!k) { showStatus('config.js not found — BCOT_APP_KEY missing.', false); return; }
     const notes  = document.getElementById('importNotes').value.trim();
     const otType = document.getElementById('importOtType').value;
-    if (!notes) { showStatus('Notes / justification is required.', false); return; }
+    if (!notes && _importRows.some(r => !r.just)) { showStatus('Notes / justification is required.', false); return; }
 
     const btn = document.getElementById('importBtn');
     if (btn) btn.disabled = true;
@@ -637,7 +649,7 @@
         area:            r.staff.area || '',
         month, year,
         additionalHours: r.hours,
-        notes, otType,
+        notes: r.just || notes, otType,
         remarks:         '',
         submittedBy:     getSubmitter(),
         submittedAt:     new Date().toISOString(),
