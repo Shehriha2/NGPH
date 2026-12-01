@@ -572,14 +572,21 @@
     // Find the header row (within the first 15 rows) holding the Badge and Hours columns;
     // fall back to columns A and B of the first row.
     let bi = -1, hi = -1, ji = -1, start = 0;
-    for (let r = 0; r < Math.min(rows.length, 15); r++) {
+    const isHours = x => x.includes('hour') || x === 'ot' || x.includes('overtime');
+    for (let r = 0; r < Math.min(rows.length, 15) && bi < 0; r++) {
       const h = (rows[r] || []).map(norm);
       const b = h.findIndex(x => x.includes('badge'));
-      const o = h.findIndex(x => x.includes('hour') || x === 'ot' || x.includes('overtime'));
-      if (b >= 0 && o >= 0) {
-        bi = b; hi = o; start = r + 1;
-        ji = h.findIndex(x => x.includes('justification') || x.includes('notes'));
-        break;
+      if (b < 0) continue;
+      // The Hours heading may sit on the same row or up to 2 rows below (two-line headers)
+      for (let k = r; k <= r + 2 && k < rows.length; k++) {
+        const hk = (rows[k] || []).map(norm);
+        const o = hk.findIndex(isHours);
+        if (o >= 0) {
+          bi = b; hi = o; start = k + 1;
+          ji = h.findIndex(x => x.includes('justification') || x.includes('notes'));
+          if (ji < 0) ji = hk.findIndex(x => x.includes('justification') || x.includes('notes'));
+          break;
+        }
       }
     }
     if (bi < 0) { bi = 0; hi = 1; start = /^\d/.test(norm((rows[0]||[])[0])) ? 0 : 1; }
@@ -591,7 +598,7 @@
     for (let i = start; i < rows.length; i++) {
       const badge = String(rows[i][bi] ?? '').trim().replace(/\.0+$/, '');
       const hours = parseFloat(String(rows[i][hi] ?? '').replace(',', '.'));
-      if (!badge && !String(rows[i][hi] ?? '').trim()) continue;   // blank line
+      if (!badge && !(hours > 0)) continue;                        // blank / footer line
       if (/total/i.test(badge)) break;                             // totals row — everything below is the footer
       if (!badge || !(hours > 0)) { bad.push(`Row ${i + 1}: ${esc(badge || '(no badge)')} / ${esc(rows[i][hi])}`); continue; }
       totals.set(badge, (totals.get(badge) || 0) + hours);
