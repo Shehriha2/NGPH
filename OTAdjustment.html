@@ -246,6 +246,31 @@
       <button class="btn-green submit-btn" id="submitBtn" onclick="submitAdjustment()">✅ Submit Adjustment</button>
     </div>
 
+    <!-- Import from sheet -->
+    <div class="card no-print" id="importCard">
+      <h3>📥 Import from Sheet</h3>
+      <div style="font-size:11px;color:#64748b;margin-bottom:8px;">
+        Excel/CSV with a <b>Badge</b> column and an <b>Hours</b> column (first row = headers).
+        Entries are added to the month/year selected above.
+      </div>
+      <div class="form-group">
+        <label>Sheet file</label>
+        <input type="file" id="importFile" accept=".xlsx,.xls,.csv" onchange="handleImportFile(this)"/>
+      </div>
+      <div class="form-group">
+        <label>OT Type</label>
+        <select id="importOtType">
+          <option value="Regular">Regular</option>
+          <option value="Business OT">Business OT</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Justification / Notes</label>
+        <input type="text" id="importNotes" value="Imported from sheet"/>
+      </div>
+      <div id="importPreview"></div>
+    </div>
+
   </div>
 
   <!-- Right panel: Log -->
@@ -336,6 +361,7 @@
 <div class="status-message" id="statusBox"></div>
 
 <!-- Firebase + page scripts -->
+<script src="js/vendor/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script src="js/version-check.js"></script>
 <script src="js/auth.js?v=18"></script>
@@ -514,6 +540,120 @@
       console.error(e);
       showStatus('Save failed: ' + (e?.message || e), false);
     }
+  }
+
+  // ── Import from sheet ─────────────────────────────────────────────────────
+  let _importRows = [];   // [{ badge, hours, staff }] matched rows ready to import
+
+  function handleImportFile(input) {
+    const file = input.files && input.files[0];
+    const box  = document.getElementById('importPreview');
+    _importRows = [];
+    if (!file) { box.innerHTML = ''; return; }
+    if (typeof XLSX === 'undefined') { showStatus('Spreadsheet reader failed to load.', false); return; }
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const wb   = XLSX.read(e.target.result, { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+        buildImportPreview(rows);
+      } catch (err) {
+        console.error(err);
+        box.innerHTML = '';
+        showStatus('Could not read the file: ' + (err?.message || err), false);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function buildImportPreview(rows) {
+    const box = document.getElementById('importPreview');
+    const norm = v => String(v ?? '').trim().toLowerCase();
+    // Find the Badge / Hours columns from the header row; fall back to columns A and B
+    const header = (rows[0] || []).map(norm);
+    let bi = header.findIndex(h => h.includes('badge'));
+    let hi = header.findIndex(h => h.includes('hour') || h === 'ot' || h.includes('overtime'));
+    let start = 1;
+    if (bi < 0 || hi < 0) { bi = 0; hi = 1; start = /^\d/.test(norm((rows[0]||[])[0])) ? 0 : 1; }
+
+    const staffByBadge = new Map(getStaffRecords().map(s => [String(s.badge || '').trim(), s]));
+    const totals = new Map();   // badge -> hours (duplicates summed)
+    const bad = [];
+    for (let i = start; i < rows.length; i++) {
+      const badge = String(rows[i][bi] ?? '').trim().replace(/\.0+$/, '');
+      const hours = parseFloat(String(rows[i][hi] ?? '').replace(',', '.'));
+      if (!badge && !String(rows[i][hi] ?? '').trim()) continue;   // blank line
+      if (!badge || !(hours > 0)) { bad.push(`Row ${i + 1}: ${esc(badge || '(no badge)')} / ${esc(rows[i][hi])}`); continue; }
+      totals.set(badge, (totals.get(badge) || 0) + hours);
+    }
+
+    _importRows = [];
+    const unknown = [];
+    totals.forEach((hours, badge) => {
+      const staff = staffByBadge.get(badge);
+      if (staff) _importRows.push({ badge, hours, staff }); else unknown.push(badge);
+    });
+
+    if (!_importRows.length && !unknown.length && !bad.length) {
+      box.innerHTML = '<div style="color:#dc2626;font-size:12px;">No data rows found in the sheet.</div>';
+      return;
+    }
+    const totalHrs = _importRows.reduce((s, r) => s + r.hours, 0);
+    box.innerHTML = `
+      <div style="font-size:12px;margin:6px 0;">
+        <b style="color:#16a34a;">${_importRows.length}</b> staff matched · <b>+${totalHrs}</b> hrs
+        ${unknown.length ? ` · <b style="color:#dc2626;">${unknown.length}</b> badge(s) not found` : ''}
+        ${bad.length ? ` · <b style="color:#d97706;">${bad.length}</b> invalid row(s)` : ''}
+      </div>
+      ${_importRows.length ? `<div style="max-height:180px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;margin-bottom:8px;">
+        <table style="width:100%;border-collapse:collapse;font-size:11px;">
+          ${_importRows.map(r => `<tr><td style="padding:3px 6px;font-weight:700;">${esc(r.badge)}</td>
+            <td style="padding:3px 6px;">${esc(r.staff.name)}</td>
+            <td style="padding:3px 6px;text-align:right;">+${r.hours} hrs</td></tr>`).join('')}
+        </table></div>` : ''}
+      ${unknown.length ? `<div style="font-size:11px;color:#dc2626;margin-bottom:6px;">Not found (skipped): ${unknown.map(esc).join(', ')}</div>` : ''}
+      ${bad.length ? `<div style="font-size:11px;color:#d97706;margin-bottom:6px;">Invalid (skipped): ${bad.slice(0,5).join('; ')}${bad.length>5?' …':''}</div>` : ''}
+      ${_importRows.length ? `<button class="btn-green submit-btn" id="importBtn" onclick="confirmImport()">✅ Import ${_importRows.length} entr${_importRows.length===1?'y':'ies'} to ${esc(new Date(currentYear(), currentMonth()-1, 1).toLocaleString('default',{month:'long'}))} ${currentYear()}</button>` : ''}`;
+  }
+
+  async function confirmImport() {
+    if (!_importRows.length) return;
+    const k = _key();
+    if (!k) { showStatus('config.js not found — BCOT_APP_KEY missing.', false); return; }
+    const notes  = document.getElementById('importNotes').value.trim();
+    const otType = document.getElementById('importOtType').value;
+    if (!notes) { showStatus('Notes / justification is required.', false); return; }
+
+    const btn = document.getElementById('importBtn');
+    if (btn) btn.disabled = true;
+    const colRef = collection(db, 'bcot_overtime_secure', k, ADJ_COLL);
+    const month = currentMonth(), year = currentYear();
+    let ok = 0, failed = 0;
+    for (const r of _importRows) {
+      const entry = {
+        badge:           String(r.staff.badge || ''),
+        staffName:       r.staff.name || '',
+        role:            r.staff.role || '',
+        area:            r.staff.area || '',
+        month, year,
+        additionalHours: r.hours,
+        notes, otType,
+        remarks:         '',
+        submittedBy:     getSubmitter(),
+        submittedAt:     new Date().toISOString(),
+      };
+      try {
+        const docRef = await addDoc(colRef, entry);
+        entry._id = docRef.id;
+        _allAdjustments.unshift(entry);
+        ok++;
+      } catch (e) { console.error(e); failed++; }
+    }
+    renderLog();
+    _importRows = [];
+    document.getElementById('importFile').value = '';
+    document.getElementById('importPreview').innerHTML = '';
+    showStatus(failed ? `Imported ${ok}, failed ${failed}.` : `Imported ${ok} adjustment(s) ✅`, !failed);
   }
 
   // ── Edit ──────────────────────────────────────────────────────────────────
@@ -790,6 +930,8 @@
 
   // ── Expose to HTML onclick handlers ───────────────────────────────────────
   window.searchStaff      = searchStaff;
+  window.handleImportFile = handleImportFile;
+  window.confirmImport    = confirmImport;
   window.submitAdjustment = submitAdjustment;
   window.refreshLog       = refreshLog;
   window.printSummary     = printSummary;
