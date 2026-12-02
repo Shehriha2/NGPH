@@ -246,35 +246,32 @@
     return total;
   }
 
-  // Distributed representation for BCOT: 3h blocks (17:00-20:00) placed on the
-  // staff member's real rota-assigned days (Sun-Thu only, in date order) until
-  // the true monthly total is used up — so the days shown here match the days
-  // they're actually scheduled for in the rota.
-  function buildDistributedDayRows(daysData, duties, totalHours, month, year) {
+  // BCOT representation: each rota-assigned duty day keeps its own date, hours and start time
+  // (a duty with no start time uses 17:00), so the sheet matches the rota exactly.
+  function buildDistributedDayRows(daysData, duties, _totalHours, month, year) {
     const daysInMonth = new Date(year, month, 0).getDate();
     const rows = [];
     for (let d = 1; d <= 31; d++) rows.push({ day:d, timeIn:'', timeOut:'', hrsWorked:'', otHome:'', otherCode:'', otherHours:'' });
 
-    const candidates = [];
+    // Adhere to the rota: every day that has an assigned duty (any weekday) is filled
+    // with that duty's own hours and start time on its real date. Hours are never
+    // pooled or shifted onto other days (that is what used to pile them onto the 1st).
+    // A duty with no fixed start time falls back to the BCOT after-hours start (17:00).
     for (let d = 1; d <= daysInMonth; d++) {
       const code = String((daysData||{})['day'+d] || '').toUpperCase().replace(/_O$/,'');
-      if (!code || !duties[code]) continue;
-      const dow = new Date(year, month-1, d).getDay();
-      if (dow >= 0 && dow <= 4) candidates.push(d);
-    }
-
-    let remaining = Math.max(0, Number(totalHours) || 0);
-    for (const d of candidates) {
-      if (remaining <= 0) break;
-      const block = Math.min(3, remaining);
+      if (!code || code === 'L') continue;
+      const duty = duties[code];
+      if (!duty) continue;
+      const hrs = Number(duty.hours) || 0;
+      if (hrs <= 0) continue;
+      const start = (duty.startTime && duty.startTime !== 'Any') ? duty.startTime : '17:00';
       const row = rows[d-1];
+      row.timeIn     = start;
+      row.timeOut    = calcEndTime(start, hrs);
+      row.hrsWorked  = hrs;
       // Home Department stays blank for BCOT — hours are charged to Other Dept (cost code 9040) instead.
-      row.timeIn     = '17:00';
-      row.timeOut    = calcEndTime('17:00', block);
-      row.hrsWorked  = block;
       row.otherCode  = '9040';
-      row.otherHours = block;
-      remaining -= block;
+      row.otherHours = hrs;
     }
     return rows;
   }
