@@ -411,7 +411,7 @@
       if (!src)    { showStatus("Select a source area first.", true); return; }
       if (current === "ALL") { showStatus("Set a specific area filter first (not All Areas).", true); return; }
 
-      const all = getDutiesFromStorage();
+      const all = getDutiesSnapshot();
       // Duties in source area
       const srcDuties = Object.entries(all).filter(([,m]) => {
         const areas = (m.area||"").split(",").map(x=>x.trim().toUpperCase()).filter(Boolean);
@@ -459,13 +459,13 @@
       document.getElementById("importHint").textContent = "Select a source area and click Preview.";
     }
 
-    function doImportDuties() {
+    async function doImportDuties() {
       const current = getCurrentFilter();
       if (current === "ALL") { showStatus("Set a specific area filter first.", true); return; }
       const selected = [...document.querySelectorAll("#importList input[type=checkbox]:checked")].map(cb => cb.dataset.code);
       if (!selected.length) { showStatus("No duties selected.", true); return; }
 
-      const all = getDutiesFromStorage();
+      const all = getDutiesSnapshot();
       let imported = 0;
       selected.forEach(code => {
         if (!all[code]) return;
@@ -484,11 +484,32 @@
       for (const [code, meta] of Object.entries(all)) addDutyRow({ code, ...meta });
       applyAreaFilter();
       cancelImport();
-      showStatus(`Imported ${imported} duties into ${current} ✅`);
+
+      // The Rota page reloads duties from the cloud pool, so the import must be saved there too —
+      // otherwise the imported duties vanish as soon as the Rota page refreshes its duties.
+      let cloudOk = false;
+      const key = (window.BCOT_APP_KEY || "").trim();
+      if (key && window.FB) {
+        try {
+          await window.FB.setDoc(getDutiesDocRef(key, DUTIES_CLOUD_DOC), {
+            savedAt: new Date().toISOString(), duties: readTableToDutiesObject()
+          }, { merge: true });
+          cloudOk = true;
+        } catch (e) { console.error("Import cloud save failed:", e); }
+      }
+      showStatus(cloudOk
+        ? `Imported ${imported} duties into ${current} and saved to cloud ✅`
+        : `Imported ${imported} duties into ${current} — saved locally only. Click "Save to Cloud" to keep them.`,
+        !cloudOk);
     }
 
     function getDutiesFromStorage() {
       try { return JSON.parse(localStorage.getItem(DUTIES_ALL_KEY) || "{}") || {}; } catch { return {}; }
+    }
+
+    // Current duties as shown in the table (includes unsaved edits); falls back to local storage.
+    function getDutiesSnapshot() {
+      try { return readTableToDutiesObject(); } catch { return getDutiesFromStorage(); }
     }
 
     // ── Init ───────────────────────────────────────────────────────────────────
