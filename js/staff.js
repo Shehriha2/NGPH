@@ -390,19 +390,16 @@
           document.getElementById("copyConfirmBtn").onclick = () => {
             const targetArea = document.getElementById("copyTargetArea").value;
             if (!targetArea) { modal.remove(); return; }
-            // Duplicate check by badge number (fall back to name if no badge)
-            const dupInTarget = src.badge
-              ? staffRecords.some(x => x.badge && x.badge === src.badge && x.area === targetArea)
-              : staffRecords.some(x => x.name.toLowerCase() === src.name.toLowerCase() && x.area === targetArea);
-            if (dupInTarget) {
-              showStatusMessage(`"${src.name}" (badge: ${src.badge||'N/A'}) already exists in area ${targetArea}.`, true);
+            // One record per staff member: add the area to this record.
+            if (!addAreaToRecord(src, targetArea)) {
+              showStatusMessage(`"${src.name}" (badge: ${src.badge||'N/A'}) is already in area ${targetArea}.`, true);
               modal.remove(); return;
             }
-            staffRecords.push({ name: src.name, badge: src.badge, role: src.role, hrr: src.hrr, area: targetArea });
             renderTable();
             writeLocalKeys();
+            applyAreaFilter();
             modal.remove();
-            showStatusMessage(`Copied "${src.name}" to area ${targetArea} ✅`);
+            showStatusMessage(`Added area ${targetArea} to "${src.name}" ✅`);
           };
         });
       });
@@ -455,10 +452,22 @@
       const area  = (document.getElementById("stAreaValue").value || "").trim().toUpperCase();
 
       if (!name) { showStatusMessage("Name is required.", true); return; }
-      if (badge && staffRecords.some(x => x.badge && x.badge === badge && x.area === area))
-        { showStatusMessage(`Badge "${badge}" already exists in area ${area||'(none)'}.`, true); return; }
-      if (!badge && staffRecords.some(x => x.name.toLowerCase() === name.toLowerCase() && x.area === area))
-        { showStatusMessage("This staff name already exists in this area.", true); return; }
+      // One record per staff member: an existing badge gets the area added.
+      const existing = badge
+        ? staffRecords.find(x => badgeKey(x.badge) === badgeKey(badge))
+        : staffRecords.find(x => !x.badge && x.name.toLowerCase() === name.toLowerCase());
+      if (existing) {
+        if (!area || !addAreaToRecord(existing, area)) {
+          showStatusMessage(`"${existing.name}" already exists${area ? ` in area ${area}` : ''} (badge ${existing.badge || 'N/A'}).`, true);
+          return;
+        }
+        saveAreaToList(area);
+        renderTable();
+        writeLocalKeys();
+        rebuildAreaUI();
+        showStatusMessage(`"${existing.name}" already has a record — added area ${area} to it ✅`);
+        return;
+      }
 
       if (area) saveAreaToList(area);
       staffRecords.push({ name, badge, role, hrr, area });
@@ -498,20 +507,75 @@
     }
 
     // ── Bulk copy to area ──────────────────────────────────────────────────────
+    // Each staff member has ONE record; working in several areas is recorded
+    // as a comma-separated list in that record's `area` field.
+    function areasOf(rec) {
+      return (rec.area || "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
+    }
+    function addAreaToRecord(rec, area) {
+      const a = (area || "").trim().toUpperCase();
+      const list = areasOf(rec);
+      if (!a || list.includes(a)) return false;
+      list.push(a);
+      rec.area = list.join(",");
+      return true;
+    }
+    function badgeKey(badge) { return String(badge || "").trim().toLowerCase(); }
+
     function doCopyToArea(sourceRecords, targetArea) {
       if (!targetArea) { showStatusMessage("Select a target area first.", true); return; }
       let copied = 0, skipped = 0;
-      sourceRecords.forEach(src => {
-        const dup = src.badge
-          ? staffRecords.some(x => x.badge && x.badge === src.badge && x.area === targetArea)
-          : staffRecords.some(x => x.name.toLowerCase() === src.name.toLowerCase() && x.area === targetArea);
-        if (dup) { skipped++; return; }
-        staffRecords.push({ name: src.name, badge: src.badge, role: src.role, hrr: src.hrr, area: targetArea });
-        copied++;
-      });
-      if (copied) { renderTable(); writeLocalKeys(); applyAreaFilter(); }
-      const msg = `Copied ${copied} to ${targetArea}${skipped ? `, skipped ${skipped} duplicate(s) (badge check)` : ''} ✅`;
+      // Copying a staff member to an area adds that area to their record.
+      sourceRecords.forEach(src => { if (addAreaToRecord(src, targetArea)) copied++; else skipped++; });
+      if (copied) { saveAreaToList(targetArea); renderTable(); writeLocalKeys(); applyAreaFilter(); }
+      const msg = `Added area ${targetArea} to ${copied} staff${skipped ? `, ${skipped} already had it` : ''} ✅`;
       showStatusMessage(msg, copied === 0);
+    }
+
+    /**
+     * Merges records that share a badge number into one record per staff
+     * member, combining their areas. The record kept is one that has a
+     * contract date; only if none (or several) have one is the first used.
+     * Records without a badge are left alone.
+     */
+    function removeDuplicateStaff() {
+      const groups = new Map();
+      staffRecords.forEach(r => {
+        const k = badgeKey(r.badge);
+        if (!k) return;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(r);
+      });
+      const dupGroups = [...groups.values()].filter(g => g.length > 1);
+      if (!dupGroups.length) { showStatusMessage("No duplicates found — every badge number appears once ✅"); return; }
+
+      const extra = dupGroups.reduce((n, g) => n + g.length - 1, 0);
+      const sample = dupGroups.slice(0, 8)
+        .map(g => `• ${g[0].badge} — ${g[0].name} (${g.length} records)`).join("\n");
+      if (!confirm(
+        `Found ${dupGroups.length} staff with more than one record (${extra} extra record(s)).\n\n` +
+        `${sample}${dupGroups.length > 8 ? `\n…and ${dupGroups.length - 8} more` : ""}\n\n` +
+        `Each will be merged into ONE record that keeps all their areas. ` +
+        `The record with a contract date is the one kept.\n\nContinue?`)) return;
+
+      const drop = new Set();
+      dupGroups.forEach(g => {
+        const keep = g.find(r => r.contractDate) || g[0];
+        g.forEach(r => {
+          if (r === keep) return;
+          areasOf(r).forEach(a => addAreaToRecord(keep, a));
+          // Fill anything the kept record is missing from the others.
+          if (!keep.contractDate && r.contractDate) keep.contractDate = r.contractDate;
+          if (!Number(keep.hrr) && Number(r.hrr)) keep.hrr = r.hrr;
+          if (!keep.name && r.name) keep.name = r.name;
+          drop.add(r);
+        });
+      });
+      staffRecords = staffRecords.filter(r => !drop.has(r));
+      renderTable();
+      writeLocalKeys();
+      applyAreaFilter();
+      showStatusMessage(`Removed ${drop.size} duplicate record(s); ${staffRecords.length} staff remain ✅`);
     }
 
     function copyVisibleToArea() {
