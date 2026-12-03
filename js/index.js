@@ -5335,12 +5335,11 @@
             if(!areas.length){showStatusMessage("No other areas available.","error");return;}
             openAreaPicker("sm-copy-"+idx,null,"Copy "+s.name+" to area","",(newAreas)=>{
               if(!newAreas)return;
-              newAreas.split(",").forEach(ta=>{ta=ta.trim();if(!ta)return;
-                const dup=s.badge?records.some(x=>x.badge&&x.badge===s.badge&&x.area===ta):records.some(x=>x.name.toLowerCase()===s.name.toLowerCase()&&x.area===ta);
-                if(dup){showStatusMessage(`"${s.name}" already in ${ta}.`,"error");return;}
-                records.push({name:s.name,badge:s.badge,role:s.role,hrr:s.hrr,area:ta});
-              });
-              renderTable(); writeLocal(); showStatusMessage("Copied ✅");
+              // One record per staff member: add the areas to this record.
+              let added=0;
+              newAreas.split(",").forEach(ta=>{ if(addAreaTo(s,ta)) added++; });
+              if(!added){showStatusMessage(`"${s.name}" is already in those areas.`,"error");return;}
+              renderTable(); writeLocal(); showStatusMessage(`Added ${added} area(s) to "${s.name}" ✅`);
             });
           });
           tbody.appendChild(tr);
@@ -5489,8 +5488,17 @@
         const isExternal=document.getElementById("sm-stExternal")?.checked||false;
         const department=isExternal?(document.getElementById("sm-stDept").value||"").trim():"";
         if(!name){showStatusMessage("Name is required.","error");return;}
-        if(badge&&records.some(x=>x.badge&&x.badge===badge&&x.area===area)){showStatusMessage(`Badge "${badge}" already exists in that area.`,"error");return;}
-        if(!badge&&records.some(x=>x.name.toLowerCase()===name.toLowerCase()&&x.area===area)){showStatusMessage("Name already exists in this area.","error");return;}
+        // One record per staff member: an existing badge gets the area added.
+        const existing=badge?records.find(x=>badgeKey(x.badge)===badgeKey(badge))
+          :records.find(x=>!x.badge&&x.name.toLowerCase()===name.toLowerCase());
+        if(existing){
+          let added=0; area.split(",").forEach(a=>{ if(addAreaTo(existing,a)) added++; });
+          if(!added){showStatusMessage(`"${existing.name}" already exists${area?` in ${area}`:""} (badge ${existing.badge||"N/A"}).`,"error");return;}
+          area.split(",").forEach(a=>{if(a.trim())saveAreaToList(a.trim());});
+          renderTable(); writeLocal(); rebuildUI();
+          showStatusMessage(`"${existing.name}" already has a record — added ${area} to it ✅`);
+          return;
+        }
         if(area)saveAreaToList(area);
         records.push({name,badge,role,hrr,area,department});
         renderTable(); writeLocal(); rebuildUI();
@@ -5738,9 +5746,58 @@
       function doCopyToArea(sourceRecs, targetArea) {
         if(!targetArea){showStatusMessage("Select a target area.","error");return;}
         let copied=0,skipped=0;
-        sourceRecs.forEach(src=>{const dup=src.badge?records.some(x=>x.badge&&x.badge===src.badge&&x.area===targetArea):records.some(x=>x.name.toLowerCase()===src.name.toLowerCase()&&x.area===targetArea);if(dup){skipped++;return;}records.push({name:src.name,badge:src.badge,role:src.role,hrr:src.hrr,area:targetArea});copied++;});
-        if(copied){renderTable();writeLocal();applyFilter();}
-        showStatusMessage(`Copied ${copied} to ${targetArea}${skipped?`, ${skipped} skipped`:""}`,copied===0);
+        // One record per staff member: copying adds the area to their record.
+        sourceRecs.forEach(src=>{ if(addAreaTo(src,targetArea)) copied++; else skipped++; });
+        if(copied){saveAreaToList(targetArea);renderTable();writeLocal();applyFilter();}
+        showStatusMessage(`Added area ${targetArea} to ${copied} staff${skipped?`, ${skipped} already had it`:""}`,copied===0?"error":undefined);
+      }
+
+      // Each staff member has ONE record; working in several areas is a
+      // comma-separated list in that record's `area`.
+      function areasOf(rec){ return (rec.area||"").split(",").map(x=>x.trim().toUpperCase()).filter(Boolean); }
+      function addAreaTo(rec, area){
+        const a=(area||"").trim().toUpperCase(), list=areasOf(rec);
+        if(!a||list.includes(a)) return false;
+        list.push(a); rec.area=list.join(","); return true;
+      }
+      const badgeKey = b => String(b||"").trim().toLowerCase();
+
+      /**
+       * Merges records sharing a badge number into one record per staff
+       * member, combining their areas. Keeps the record that has a contract
+       * date; if none (or several) have one, the first of them. Records
+       * without a badge are left alone.
+       */
+      async function removeDuplicates() {
+        const groups=new Map();
+        records.forEach(r=>{const k=badgeKey(r.badge); if(!k)return; if(!groups.has(k))groups.set(k,[]); groups.get(k).push(r);});
+        const dups=[...groups.values()].filter(g=>g.length>1);
+        if(!dups.length){showStatusMessage("No duplicates found — every badge number appears once ✅");return;}
+        const extra=dups.reduce((n,g)=>n+g.length-1,0);
+        const esc=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+        const sample=dups.slice(0,10).map(g=>`• ${esc(g[0].badge)} — ${esc(g[0].name)} (${g.length} records)`).join("<br>");
+        const ok=await showConfirmModal({
+          title:"Remove duplicate staff records?",
+          message:`Found <b>${dups.length}</b> staff with more than one record (${extra} extra record(s)).<br><br>${sample}`+
+            `${dups.length>10?`<br>…and ${dups.length-10} more`:""}<br><br>`+
+            `Each will be merged into ONE record that keeps all their areas. The record with a contract date is the one kept.`,
+          confirmLabel:`Merge ${dups.length}`,danger:true});
+        if(!ok)return;
+        const drop=new Set();
+        dups.forEach(g=>{
+          const keep=g.find(r=>r.contractDate)||g[0];
+          g.forEach(r=>{
+            if(r===keep)return;
+            areasOf(r).forEach(a=>addAreaTo(keep,a));
+            if(!keep.contractDate&&r.contractDate)keep.contractDate=r.contractDate;
+            if(!Number(keep.hrr)&&Number(r.hrr))keep.hrr=r.hrr;
+            if(!keep.department&&r.department)keep.department=r.department;
+            drop.add(r);
+          });
+        });
+        records=records.filter(r=>!drop.has(r));
+        renderTable(); writeLocal(); applyFilter();
+        showStatusMessage(`Removed ${drop.size} duplicate record(s); ${records.length} staff remain ✅`);
       }
       function copyVisible(){const ta=(document.getElementById("sm-copyTarget").value||"").trim();const f=(document.getElementById("sm-areaFilter")?.value||"ALL").toUpperCase();const src=f==="ALL"?[...records]:records.filter(s=>(s.area||"").toUpperCase().split(",").map(x=>x.trim()).includes(f));doCopyToArea(src,ta);}
       function copyAll(){const ta=(document.getElementById("sm-copyTarget").value||"").trim();doCopyToArea([...records],ta);}
@@ -5771,7 +5828,7 @@
         else doOpen();
       }
 
-      return {open,close,addStaff,saveNow,loadFromCloud,importFromExcel,importExternalStaff,importHRR,importManpower,addNewArea,applyFilter,clearSearch,copyVisible,copyAll,renderTable,openAreaPicker,openEditModal,openEditByName,addCustomRole,removeRole};
+      return {open,close,addStaff,saveNow,loadFromCloud,removeDuplicates,importFromExcel,importExternalStaff,importHRR,importManpower,addNewArea,applyFilter,clearSearch,copyVisible,copyAll,renderTable,openAreaPicker,openEditModal,openEditByName,addCustomRole,removeRole};
     })();
 
     // ══════════════════════════════════════════════════════════════════════════
