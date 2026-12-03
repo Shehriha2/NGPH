@@ -5752,6 +5752,57 @@
         showStatusMessage(`Added area ${targetArea} to ${copied} staff${skipped?`, ${skipped} already had it`:""}`,copied===0?"error":undefined);
       }
 
+      // The staff currently shown in the table (area filter, search and
+      // "External only" applied), with a label describing that view.
+      function shownStaff() {
+        const list=[];
+        document.querySelectorAll("#sm-tbody tr:not(.hidden-row)").forEach(tr=>{
+          const i=Number(tr.querySelector("[data-edit]")?.dataset.edit);
+          if(records[i])list.push(records[i]);
+        });
+        const area=(document.getElementById("sm-areaFilter")?.value||"ALL").toUpperCase();
+        const q=(document.getElementById("sm-search")?.value||"").trim();
+        const ext=document.getElementById("sm-externalOnly")?.checked;
+        const label=[area==="ALL"?"All Areas":`Area ${area}`, q?`search "${q}"`:"", ext?"external only":""].filter(Boolean).join(" · ");
+        return {list,label,area};
+      }
+      const STAFF_COLS=["#","Name","Badge","Role","Contract Date","HRR","Areas","Department"];
+      const staffRow=(s,i)=>[i+1,s.name,s.badge,s.role,s.contractDate||"",Number(s.hrr||0),(s.area||"").split(",").filter(Boolean).join(", "),s.department||""];
+
+      function printList() {
+        const {list,label}=shownStaff();
+        if(!list.length){showStatusMessage("No staff shown to print.","error");return;}
+        const esc=v=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+        const rows=list.map((s,i)=>"<tr>"+staffRow(s,i).map((v,c)=>`<td${c===0||c===2||c===4||c===5?' class="c"':""}>${esc(c===5?Number(v).toFixed(2):v)}</td>`).join("")+"</tr>").join("");
+        const w=window.open("","_blank");
+        if(!w){showStatusMessage("Allow pop-ups for this site to print.","error");return;}
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Staff List</title><style>
+          body{font-family:Arial,sans-serif;margin:16px;color:#111}h1{font-size:16px;margin:0 0 2px;color:#1a4f8b}
+          .sub{font-size:11px;color:#555;margin-bottom:10px}table{width:100%;border-collapse:collapse;font-size:11px}
+          th{background:#1a4f8b;color:#fff;padding:5px;text-align:left}td{border:1px solid #d1d5db;padding:4px 5px}
+          td.c{text-align:center}tr:nth-child(even) td{background:#f8fafc}thead{display:table-header-group}tr{page-break-inside:avoid}
+          @page{size:landscape;margin:10mm}</style></head><body>
+          <h1>Staff List</h1><div class="sub">${esc(label)} · ${list.length} staff · printed ${new Date().toLocaleDateString()}</div>
+          <table><thead><tr>${STAFF_COLS.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
+          <script>window.onload=function(){window.print();}<\/script></body></html>`);
+        w.document.close();
+      }
+
+      async function exportExcel() {
+        const {list,area}=shownStaff();
+        if(!list.length){showStatusMessage("No staff shown to export.","error");return;}
+        try{
+          await ensureXLSX();
+          const ws=XLSX.utils.aoa_to_sheet([STAFF_COLS,...list.map(staffRow)]);
+          ws["!cols"]=[{wch:5},{wch:32},{wch:10},{wch:24},{wch:13},{wch:8},{wch:24},{wch:20}];
+          const wb=XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb,ws,"Staff");
+          const day=new Date().toISOString().slice(0,10);
+          XLSX.writeFile(wb,`Staff-${area==="ALL"?"All-Areas":area}-${day}.xlsx`);
+          showStatusMessage(`Exported ${list.length} staff to Excel ✅`);
+        }catch(e){console.error(e);showStatusMessage("Export failed: "+(e?.message||e),"error");}
+      }
+
       // Each staff member has ONE record; working in several areas is a
       // comma-separated list in that record's `area`.
       function areasOf(rec){ return (rec.area||"").split(",").map(x=>x.trim().toUpperCase()).filter(Boolean); }
@@ -5828,7 +5879,7 @@
         else doOpen();
       }
 
-      return {open,close,addStaff,saveNow,loadFromCloud,removeDuplicates,importFromExcel,importExternalStaff,importHRR,importManpower,addNewArea,applyFilter,clearSearch,copyVisible,copyAll,renderTable,openAreaPicker,openEditModal,openEditByName,addCustomRole,removeRole};
+      return {open,close,addStaff,saveNow,loadFromCloud,removeDuplicates,printList,exportExcel,importFromExcel,importExternalStaff,importHRR,importManpower,addNewArea,applyFilter,clearSearch,copyVisible,copyAll,renderTable,openAreaPicker,openEditModal,openEditByName,addCustomRole,removeRole};
     })();
 
     // ══════════════════════════════════════════════════════════════════════════
