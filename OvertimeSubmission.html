@@ -65,6 +65,14 @@
     .sum-line{margin-top:12px;font-size:12px;padding:8px 12px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;}
     .sum-line.warn{background:#fffbeb;border-color:#fde68a;color:#92400e;}
 
+    .feedback{display:none;border:1px solid #99f6e4;background:#f0fdfa;border-radius:10px;padding:12px 14px;margin-bottom:14px;}
+    .feedback.waiting{border-color:var(--border);background:#f8fafc;}
+    .feedback h4{font-size:12px;color:var(--teal);margin-bottom:8px;text-transform:uppercase;letter-spacing:.4px;}
+    .fb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;}
+    .fb-cell{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center;}
+    .fb-cell b{display:block;font-size:20px;color:var(--navy);} .fb-cell span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;}
+    .fb-note{margin-top:8px;font-size:12px;color:#334155;}
+    .carry-note{display:none;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:14px;}
     .tbl-wrap{overflow-x:auto;}
     table{width:100%;border-collapse:collapse;font-size:12px;}
     th{background:#f1f5f9;text-align:left;padding:6px 8px;font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.3px;}
@@ -111,6 +119,8 @@
         Record the overtime you worked for a month. Submitting again for the same month updates your earlier submission.
       </div>
       <div class="existing" id="existingNote"></div>
+      <div class="carry-note" id="carryNote"></div>
+      <div class="feedback" id="feedback"></div>
 
       <div class="fr">
         <div class="fg">
@@ -316,12 +326,45 @@
   }
 
   // ── Load an existing submission for the chosen month/year (edit mode) ───
+  function renderFeedback(m, y, rec){
+    const fb = document.getElementById('feedback');
+    const cn = document.getElementById('carryNote');
+    // Approved pending hours the administrator recorded last month
+    const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
+    const prev = _hist.find(r => r.month === pm && r.year === py);
+    const carried = Number(prev?.review?.approvedPendingHours) || 0;
+    if (carried > 0){
+      cn.textContent = `Carried from ${MONTHS[pm-1]} ${py}: ${fmt(carried)} approved pending hour${carried === 1 ? '' : 's'}.`;
+      cn.style.display = 'block';
+    } else cn.style.display = 'none';
+
+    if (!rec){ fb.style.display = 'none'; return; }
+    const r = rec.review;
+    fb.style.display = 'block';
+    if (!r){
+      fb.className = 'feedback waiting';
+      fb.innerHTML = `<h4>Administrator feedback — ${MONTHS[m-1]} ${y}</h4><div class="fb-note">Awaiting review. You will see your approved hours here once the administrator has reviewed your submission.</div>`;
+      return;
+    }
+    fb.className = 'feedback';
+    fb.innerHTML = `<h4>Administrator feedback — ${MONTHS[m-1]} ${y}</h4>
+      <div class="fb-grid">
+        <div class="fb-cell"><b>${fmt(Number(r.regularOtHours)||0)}</b><span>Regular overtime hrs</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.compHours)||0)}</b><span>Compensation hrs</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.pendingHours)||0)}</b><span>Pending hrs</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.approvedPendingHours)||0)}</b><span>Approved pending (carried to next month)</span></div>
+      </div>
+      ${r.note ? `<div class="fb-note"><b>Note:</b> ${esc(r.note)}</div>` : ''}
+      <div class="fb-note" style="color:#94a3b8;font-size:11px;">Reviewed ${esc(new Date(r.reviewedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}${r.reviewedBy ? ' by ' + esc(r.reviewedBy) : ''}</div>`;
+  }
+
   async function loadExisting(){
     const note = document.getElementById('existingNote');
     note.style.display = 'none';
     const m = Number(document.getElementById('monthSel').value);
     const y = Number(document.getElementById('yearSel').value);
     const rec = _hist.find(r => r.month === m && r.year === y);
+    renderFeedback(m, y, rec);
     if (!rec){ clearForm(); document.getElementById('submitBtn').textContent = '✓ Submit Overtime'; return; }
     document.getElementById('totalHours').value  = rec.totalHours ?? '';
     document.getElementById('n12').value         = rec.shifts12 || '';
@@ -341,12 +384,14 @@
     if (!_hist.length){ el.innerHTML = '<div class="empty">No submissions yet.</div>'; return; }
     const rows = [..._hist].sort((a,b) => (b.year - a.year) || (b.month - a.month));
     el.innerHTML = `<div class="tbl-wrap"><table>
-      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Pending comp.</th><th>Submitted</th></tr></thead>
+      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Pending comp.</th><th>Regular OT</th><th>Compensation</th><th>Pending</th><th>Submitted</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
         <td style="white-space:nowrap;font-weight:700;">${MONTHS[r.month-1]} ${r.year}</td>
         <td>${fmt(Number(r.totalHours)||0)}</td>
         <td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td><td>${fmt(Number(r.extensionHours)||0)}</td>
         <td>${fmt(Number(r.pendingCompHours)||0)}</td>
+        ${r.review ? `<td><b>${fmt(Number(r.review.regularOtHours)||0)}</b></td><td><b>${fmt(Number(r.review.compHours)||0)}</b></td><td><b>${fmt(Number(r.review.pendingHours)||0)}</b></td>`
+                   : '<td colspan="3" style="color:#94a3b8;font-size:11px;">Awaiting review</td>'}
         <td style="white-space:nowrap;font-size:11px;color:#64748b;">${esc(new Date(r.updatedAt || r.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}</td>
       </tr>`).join('')}</tbody></table></div>`;
   }
@@ -383,7 +428,7 @@
     const btn = document.getElementById('submitBtn');
     btn.disabled = true;
     try {
-      await setDoc(subRef(id), entry);
+      await setDoc(subRef(id), entry, { merge: true });   // merge: keeps the administrator's review
       const i = _hist.findIndex(r => r._id === id);
       if (i >= 0) _hist[i] = { _id: id, ...entry }; else _hist.push({ _id: id, ...entry });
       renderHistory();

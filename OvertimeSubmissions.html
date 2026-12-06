@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Staff Overtime Submissions — KAMC-WR</title>
+  <style>
+    :root{ --navy:#1a4f8b; --teal:#0f766e; --green:#16a34a; --red:#dc2626; --amber:#d97706; --bg:#f1f5f9; --border:#e2e8f0; --muted:#64748b; }
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:Arial,sans-serif;background:var(--bg);color:#1e293b;font-size:12px;padding:12px;}
+    #authOverlay{position:fixed;inset:0;background:#f1f5f9;z-index:99999;display:flex;align-items:center;justify-content:center;}
+
+    .controls-bar{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.12);padding:12px 16px;margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+    .controls-bar label{font-weight:700;color:#334155;white-space:nowrap;}
+    input,select,button{padding:6px 10px;border:1px solid #ddd;border-radius:6px;font-size:12px;font-family:Arial,sans-serif;}
+    button{background:var(--navy);color:#fff;border:none;cursor:pointer;font-weight:700;}
+    button:hover{opacity:.9;} button:disabled{opacity:.5;cursor:not-allowed;}
+    .btn-green{background:var(--green);} .btn-teal{background:var(--teal);} .btn-ghost{background:#64748b;}
+    .page-badge{background:var(--teal);color:#fff;font-weight:800;padding:5px 14px;border-radius:20px;}
+
+    .chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;}
+    .sumchip{background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px 14px;min-width:110px;}
+    .sumchip b{display:block;font-size:18px;color:var(--navy);} .sumchip span{font-size:10px;text-transform:uppercase;color:var(--muted);letter-spacing:.4px;}
+
+    .table-wrap{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.1);overflow:auto;}
+    table{border-collapse:collapse;width:100%;min-width:1250px;}
+    th{background:var(--navy);color:#fff;padding:7px 6px;font-size:11px;text-align:center;position:sticky;top:0;white-space:nowrap;}
+    th.rev{background:var(--teal);}
+    td{padding:5px 6px;border-top:1px solid var(--border);text-align:center;vertical-align:middle;}
+    td.l{text-align:left;}
+    tr.dirty td{background:#fffbeb;}
+    tr.done td.st{color:var(--green);font-weight:700;}
+    td input.num{width:62px;text-align:center;padding:4px;}
+    td input.note{width:140px;padding:4px;}
+    td.rem{max-width:170px;text-align:left;font-size:11px;color:#475569;}
+    .bad{outline:2px solid #fca5a5;background:#fef2f2;}
+    .carry{background:#eff6ff;color:#1e3a8a;font-weight:700;}
+    .mini{padding:3px 7px;font-size:10px;margin-top:3px;background:#0f766e;}
+    .empty{padding:30px;text-align:center;color:#94a3b8;}
+    .hint{font-size:11px;color:var(--muted);margin:0 0 10px;line-height:1.6;}
+    #statusBox{position:fixed;top:14px;right:14px;padding:10px 16px;border-radius:8px;color:#fff;display:none;z-index:9998;font-size:12px;font-weight:700;max-width:90vw;}
+    .card{background:#fff;border-radius:10px;border:1px solid var(--border);padding:12px 16px;margin-top:12px;}
+    .card h3{font-size:13px;color:var(--navy);margin-bottom:6px;}
+    @media print{.no-print{display:none !important;} body{padding:0;background:#fff;} input{border:none;}}
+  </style>
+</head>
+<body>
+
+<div id="authOverlay">
+  <div style="text-align:center;color:#64748b;font-size:14px;"><div style="font-size:36px;margin-bottom:12px;">🔑</div>Verifying access…</div>
+</div>
+
+<div id="app" style="display:none;">
+  <div class="controls-bar no-print">
+    <span class="page-badge">⏱ Staff Overtime Submissions</span>
+    <label>Month</label>
+    <select id="monthSel">
+      <option value="1">January</option><option value="2">February</option><option value="3">March</option>
+      <option value="4">April</option><option value="5">May</option><option value="6">June</option>
+      <option value="7">July</option><option value="8">August</option><option value="9">September</option>
+      <option value="10">October</option><option value="11">November</option><option value="12">December</option>
+    </select>
+    <label>Year</label>
+    <input type="number" id="yearSel" style="width:76px"/>
+    <input type="text" id="searchBox" placeholder="Name or badge…" style="min-width:170px;"/>
+    <select id="statusFilter">
+      <option value="">All</option><option value="open">Not reviewed</option><option value="done">Reviewed</option>
+    </select>
+    <button onclick="loadAll()">↻ Refresh</button>
+    <button class="btn-green" id="saveAllBtn" onclick="saveAllDirty()">💾 Save all changes</button>
+    <button class="btn-teal" onclick="exportExcel()">📊 Export Excel</button>
+    <button class="btn-ghost" onclick="window.print()">🖨 Print</button>
+    <a href="index.html" style="text-decoration:none;margin-left:auto;"><button type="button" class="btn-ghost">← Back to Rota</button></a>
+  </div>
+
+  <p class="hint no-print">
+    For each submission set the hours <b>approved as Regular overtime</b>, the hours given as <b>Compensation</b>, and the hours still <b>Pending</b>
+    (these three normally add up to the staff member's total hours). Then enter how many of the pending hours you <b>approve</b> — approved pending hours are
+    recorded and appear in the <b>Carried from previous month</b> column next month. Staff see these numbers on their own Submit Overtime page after you save.
+  </p>
+
+  <div class="chips" id="chips"></div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>#</th><th>Badge</th><th>Name</th><th>Role</th><th>Area</th>
+        <th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Staff: pending comp.</th><th>Remarks</th>
+        <th title="Approved pending hours recorded from last month">Carried from prev. month</th>
+        <th class="rev">Regular OT hrs</th><th class="rev">Compensation hrs</th><th class="rev">Pending hrs</th><th class="rev">Approved pending hrs</th><th class="rev">Note to staff</th>
+        <th>Status</th><th class="no-print"></th>
+      </tr></thead>
+      <tbody id="tbody"><tr><td colspan="20" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="carryCard" style="display:none;">
+    <h3 id="carryTitle"></h3>
+    <div id="carryBody" style="font-size:12px;color:#475569;"></div>
+  </div>
+</div>
+
+<div id="statusBox"></div>
+
+<script src="js/vendor/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script src="js/version-check.js"></script>
+<script src="js/auth.js?v=18"></script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { getFirestore, collection, doc, getDocs, setDoc, query, where }
+    from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+  const app = initializeApp({
+    apiKey:"AIzaSyDA9hjUxU_DlArK6UIOdfS0PavTgNsUBbw",
+    authDomain:"bcotrota.firebaseapp.com", projectId:"bcotrota",
+    storageBucket:"bcotrota.firebasestorage.app",
+    messagingSenderId:"659421824894",
+    appId:"1:659421824894:web:f0546879df8808491ad52f"
+  });
+  const db = getFirestore(app);
+
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const _key = () => (window.BCOT_APP_KEY || '').trim();
+  const coll = () => collection(db, 'bcot_overtime_secure', _key(), 'ot_submissions');
+  const ref  = id => doc(db, 'bcot_overtime_secure', _key(), 'ot_submissions', id);
+
+  let _sess = null;
+  let _rows = [];        // current month submissions (with local review state)
+  let _prev = new Map(); // badge -> previous month doc
+  let _prevAll = [];
+
+  const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const n = v => { const x = parseFloat(v); return Number.isFinite(x) ? x : 0; };
+  const fmt = v => Number.isInteger(v) ? String(v) : (Math.round(v * 100) / 100).toString();
+  const curM = () => Number(document.getElementById('monthSel').value);
+  const curY = () => Number(document.getElementById('yearSel').value);
+
+  function ss(msg, ok = true){
+    const el = document.getElementById('statusBox');
+    el.textContent = msg; el.style.cssText = `display:block;background:${ok ? '#166534' : '#dc2626'};color:#fff;`;
+    clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', ok ? 3200 : 5000);
+  }
+
+  function defaultPeriod(now = new Date()){
+    let m = now.getMonth() + 1, y = now.getFullYear();
+    if (now.getDate() <= 5){ m -= 1; if (m < 1){ m = 12; y -= 1; } }
+    return { month: m, year: y };
+  }
+  const prevPeriod = (m, y) => m === 1 ? { month: 12, year: y - 1 } : { month: m - 1, year: y };
+
+  function reviewState(rec){
+    const r = rec.review;
+    if (r) return { regular: n(r.regularOtHours), comp: n(r.compHours), pending: n(r.pendingHours), approved: n(r.approvedPendingHours), note: r.note || '', reviewed: true };
+    // Suggested starting values: everything regular except what the staff member flagged as pending
+    const pend = Math.min(n(rec.pendingCompHours), n(rec.totalHours));
+    return { regular: Math.max(0, n(rec.totalHours) - pend), comp: 0, pending: pend, approved: 0, note: '', reviewed: false };
+  }
+
+  async function loadAll(){
+    const m = curM(), y = curY();
+    if (!_key()){ ss('config.js not found.', false); return; }
+    const body = document.getElementById('tbody');
+    body.innerHTML = '<tr><td colspan="20" class="empty">Loading…</td></tr>';
+    try {
+      const [cur, prv] = await Promise.all([
+        getDocs(query(coll(), where('year', '==', y), where('month', '==', m))),
+        (() => { const p = prevPeriod(m, y); return getDocs(query(coll(), where('year', '==', p.year), where('month', '==', p.month))); })()
+      ]);
+      _rows = []; cur.forEach(d => { const r = { _id: d.id, ...d.data() }; r._s = reviewState(r); r._dirty = false; _rows.push(r); });
+      _rows.sort((a, b) => String(a.staffName || '').localeCompare(String(b.staffName || '')));
+      _prevAll = []; _prev = new Map();
+      prv.forEach(d => { const r = { _id: d.id, ...d.data() }; _prevAll.push(r); _prev.set(String(r.badge), r); });
+    } catch(e){ console.error(e); body.innerHTML = `<tr><td colspan="20" class="empty">Load failed: ${esc(e?.message || e)}</td></tr>`; return; }
+    render();
+  }
+
+  const carriedIn = r => n(_prev.get(String(r.badge))?.review?.approvedPendingHours);
+
+  function rowHtml(r, i){
+    const s = r._s, total = n(r.totalHours);
+    const sum = s.regular + s.comp + s.pending;
+    const mismatch = Math.abs(sum - total) > 0.01;
+    const badApproved = s.approved > s.pending + 0.001;
+    const cin = carriedIn(r);
+    return `<tr class="${r._dirty ? 'dirty' : ''} ${s.reviewed && !r._dirty ? 'done' : ''}" data-id="${esc(r._id)}">
+      <td>${i + 1}</td><td><b>${esc(r.badge)}</b></td><td class="l">${esc(r.staffName)}</td><td>${esc(r.role)}</td><td>${esc(r.area)}</td>
+      <td><b>${fmt(total)}</b></td><td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td>
+      <td>${fmt(n(r.extensionHours))}${(r.extensionEntries || []).length ? ` <span title="${esc((r.extensionEntries).map(e => e.date + ': ' + e.hours + 'h').join('\n'))}" style="cursor:help;">ⓘ</span>` : ''}</td>
+      <td>${fmt(n(r.pendingCompHours))}</td>
+      <td class="rem" title="${esc(r.remarks)}">${esc(r.remarks)}</td>
+      <td class="${cin ? 'carry' : ''}">${cin ? fmt(cin) : '—'}</td>
+      <td><input class="num ${mismatch ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="regular" value="${s.regular}"/></td>
+      <td><input class="num ${mismatch ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="comp" value="${s.comp}"/></td>
+      <td><input class="num ${mismatch ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="pending" value="${s.pending}"/></td>
+      <td><input class="num ${badApproved ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="approved" value="${s.approved}"/><br>
+          <button class="mini no-print" data-act="approveAll" type="button">Approve all</button></td>
+      <td><input class="note" type="text" data-f="note" value="${esc(s.note)}" placeholder="Optional"/></td>
+      <td class="st">${r._dirty ? 'Unsaved' : s.reviewed ? '✓ Reviewed' : 'Not reviewed'}${mismatch ? `<div style="color:#b91c1c;font-size:10px;">R+C+P = ${fmt(sum)} ≠ ${fmt(total)}</div>` : ''}</td>
+      <td class="no-print"><button data-act="save" type="button" ${r._dirty ? '' : 'disabled'}>Save</button></td>
+    </tr>`;
+  }
+
+  function visibleRows(){
+    const q = document.getElementById('searchBox').value.trim().toLowerCase();
+    const st = document.getElementById('statusFilter').value;
+    return _rows.filter(r => {
+      if (q && !(String(r.badge || '').toLowerCase().includes(q) || String(r.staffName || '').toLowerCase().includes(q))) return false;
+      if (st === 'open' && r._s.reviewed && !r._dirty) return false;
+      if (st === 'done' && !(r._s.reviewed && !r._dirty)) return false;
+      return true;
+    });
+  }
+
+  function render(){
+    const body = document.getElementById('tbody');
+    const vis = visibleRows();
+    body.innerHTML = vis.length ? vis.map((r, i) => rowHtml(r, i)).join('')
+      : `<tr><td colspan="20" class="empty">${_rows.length ? 'No rows match the filter.' : `No overtime submissions for ${MONTHS[curM()-1]} ${curY()}.`}</td></tr>`;
+    renderChips(); renderCarryCard();
+  }
+
+  function renderChips(){
+    const t = (f) => _rows.reduce((s, r) => s + f(r), 0);
+    const reviewed = _rows.filter(r => r._s.reviewed && !r._dirty).length;
+    const chip = (v, l) => `<div class="sumchip"><b>${v}</b><span>${l}</span></div>`;
+    document.getElementById('chips').innerHTML =
+      chip(`${_rows.length}`, 'Submissions') + chip(`${reviewed} / ${_rows.length}`, 'Reviewed') +
+      chip(fmt(t(r => n(r.totalHours))), 'Total hrs submitted') +
+      chip(fmt(t(r => r._s.regular)), 'Regular OT hrs') + chip(fmt(t(r => r._s.comp)), 'Compensation hrs') +
+      chip(fmt(t(r => r._s.pending)), 'Pending hrs') + chip(fmt(t(r => r._s.approved)), 'Approved pending hrs');
+  }
+
+  // Staff who had approved pending hours last month but have no submission this month
+  function renderCarryCard(){
+    const p = prevPeriod(curM(), curY());
+    const have = new Set(_rows.map(r => String(r.badge)));
+    const orphans = _prevAll.filter(r => n(r.review?.approvedPendingHours) > 0 && !have.has(String(r.badge)));
+    const card = document.getElementById('carryCard');
+    if (!orphans.length){ card.style.display = 'none'; return; }
+    document.getElementById('carryTitle').textContent = `Approved pending hours from ${MONTHS[p.month-1]} ${p.year} — no submission yet this month`;
+    document.getElementById('carryBody').innerHTML = orphans.map(r => `${esc(r.staffName)} (${esc(r.badge)}): <b>${fmt(n(r.review.approvedPendingHours))} hrs</b>`).join(' &nbsp;·&nbsp; ');
+    card.style.display = '';
+  }
+
+  // ── Edit handling ───────────────────────────────────────────────────────
+  const byId = id => _rows.find(r => r._id === id);
+  document.getElementById('tbody').addEventListener('input', e => {
+    const tr = e.target.closest('tr[data-id]'); const f = e.target.dataset.f;
+    if (!tr || !f) return;
+    const r = byId(tr.dataset.id); if (!r) return;
+    r._s[f] = f === 'note' ? e.target.value : n(e.target.value);
+    r._dirty = true;
+    // Re-render only this row's flags (keeps focus): update status/warnings lightly
+    const keep = { f, pos: e.target.selectionStart };
+    const idx = visibleRows().indexOf(r);
+    tr.outerHTML = rowHtml(r, idx);
+    const nt = document.querySelector(`tr[data-id="${CSS.escape(r._id)}"] [data-f="${keep.f}"]`);
+    if (nt){ nt.focus(); try { nt.setSelectionRange(keep.pos, keep.pos); } catch {} }
+    renderChips();
+  });
+  document.getElementById('tbody').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const tr = b.closest('tr[data-id]'); const r = byId(tr.dataset.id); if (!r) return;
+    if (b.dataset.act === 'approveAll'){ r._s.approved = r._s.pending; r._dirty = true; render(); }
+    else if (b.dataset.act === 'save') saveRow(r);
+  });
+  ['searchBox','statusFilter'].forEach(id => document.getElementById(id).addEventListener('input', render));
+  document.getElementById('monthSel').addEventListener('change', loadAll);
+  document.getElementById('yearSel').addEventListener('change', loadAll);
+
+  // ── Save ────────────────────────────────────────────────────────────────
+  function reviewPayload(r){
+    const reviewer = [_sess.nameTitle, _sess.name].filter(Boolean).join(' ') || 'Admin';
+    return { review: {
+      regularOtHours: n(r._s.regular), compHours: n(r._s.comp), pendingHours: n(r._s.pending),
+      approvedPendingHours: n(r._s.approved), note: String(r._s.note || '').trim(),
+      reviewedBy: reviewer, reviewedAt: new Date().toISOString()
+    } };
+  }
+  function validate(r){
+    if (r._s.regular < 0 || r._s.comp < 0 || r._s.pending < 0 || r._s.approved < 0) return `${r.staffName}: hours cannot be negative.`;
+    if (r._s.approved > r._s.pending + 0.001) return `${r.staffName}: approved pending hours cannot exceed pending hours.`;
+    return null;
+  }
+  async function saveRow(r, quiet = false){
+    const err = validate(r); if (err){ ss(err, false); return false; }
+    try {
+      await setDoc(ref(r._id), reviewPayload(r), { merge: true });   // merge keeps the staff's own fields
+      r.review = reviewPayload(r).review; r._s.reviewed = true; r._dirty = false;
+      if (!quiet){ ss(`Saved — ${r.staffName} ✅`); render(); }
+      return true;
+    } catch(e){ console.error(e); ss('Save failed: ' + (e?.message || e), false); return false; }
+  }
+  window.saveAllDirty = async function(){
+    const dirty = _rows.filter(r => r._dirty);
+    if (!dirty.length){ ss('No unsaved changes.'); return; }
+    const btn = document.getElementById('saveAllBtn'); btn.disabled = true;
+    let ok = 0;
+    for (const r of dirty){ if (await saveRow(r, true)) ok++; else break; }
+    btn.disabled = false; render();
+    ss(ok === dirty.length ? `Saved ${ok} review(s) ✅` : `Saved ${ok} of ${dirty.length} — fix the error and retry.`, ok === dirty.length);
+  };
+
+  window.exportExcel = function(){
+    if (!_rows.length){ ss('Nothing to export.', false); return; }
+    const data = _rows.map(r => ({
+      Badge: r.badge, Name: r.staffName, Role: r.role, Area: r.area,
+      'Total hrs': n(r.totalHours), '12h shifts': r.shifts12 || 0, '9h shifts': r.shifts9 || 0, '8h shifts': r.shifts8 || 0,
+      'Approved extension hrs': n(r.extensionHours), 'Staff pending comp. hrs': n(r.pendingCompHours), 'Staff remarks': r.remarks || '',
+      'Carried from prev. month': carriedIn(r),
+      'Regular OT hrs': r._s.regular, 'Compensation hrs': r._s.comp, 'Pending hrs': r._s.pending, 'Approved pending hrs': r._s.approved,
+      'Note to staff': r._s.note, Reviewed: r._s.reviewed && !r._dirty ? 'Yes' : 'No'
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'OT Submissions');
+    XLSX.writeFile(wb, `OT_Submissions_${curY()}-${String(curM()).padStart(2,'0')}.xlsx`);
+  };
+  window.loadAll = loadAll;
+
+  // ── Init: admin / charge only ───────────────────────────────────────────
+  (function init(){
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem('BCOT_AUTH_SESSION_V1') || 'null'); } catch {}
+    const ok = !!(s && s.ts && Date.now() - s.ts < 43200000);
+    const role = s?.app_role || 'user';
+    if (!ok || !(role === 'admin' || role === 'charge')){
+      document.getElementById('authOverlay').innerHTML = `<div style="text-align:center;font-family:Arial,sans-serif;">
+        <div style="font-size:40px;margin-bottom:14px;">🔑</div>
+        <div style="font-size:15px;font-weight:700;margin-bottom:6px;">${ok ? 'Administrator access required' : 'Sign In Required'}</div>
+        <a href="index.html" style="background:#1a4f8b;color:#fff;text-decoration:none;padding:9px 22px;border-radius:8px;font-weight:700;font-size:13px;display:inline-block;margin-top:12px;">← Return to Rota</a></div>`;
+      return;
+    }
+    _sess = s;
+    const d = defaultPeriod();
+    document.getElementById('monthSel').value = String(d.month);
+    document.getElementById('yearSel').value = String(d.year);
+    document.getElementById('authOverlay').style.display = 'none';
+    document.getElementById('app').style.display = '';
+    loadAll();
+  })();
+</script>
+</body>
+</html>
