@@ -65,6 +65,14 @@
     .sum-line{margin-top:12px;font-size:12px;padding:8px 12px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;}
     .sum-line.warn{background:#fffbeb;border-color:#fde68a;color:#92400e;}
 
+    .feedback{display:none;border:1px solid #99f6e4;background:#f0fdfa;border-radius:10px;padding:12px 14px;margin-bottom:14px;}
+    .feedback.waiting{border-color:var(--border);background:#f8fafc;}
+    .feedback h4{font-size:12px;color:var(--teal);margin-bottom:8px;text-transform:uppercase;letter-spacing:.4px;}
+    .fb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;}
+    .fb-cell{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center;}
+    .fb-cell b{display:block;font-size:20px;color:var(--navy);} .fb-cell span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;}
+    .fb-note{margin-top:8px;font-size:12px;color:#334155;}
+    .carry-note{display:none;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:14px;}
     .tbl-wrap{overflow-x:auto;}
     table{width:100%;border-collapse:collapse;font-size:12px;}
     th{background:#f1f5f9;text-align:left;padding:6px 8px;font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.3px;}
@@ -111,6 +119,8 @@
         Record the overtime you worked for a month. Submitting again for the same month updates your earlier submission.
       </div>
       <div class="existing" id="existingNote"></div>
+      <div class="carry-note" id="carryNote"></div>
+      <div class="feedback" id="feedback"></div>
 
       <div class="fr">
         <div class="fg">
@@ -130,8 +140,9 @@
       <div class="hint" style="margin:-6px 0 13px;">Defaults to last month during the first 5 days of a month, otherwise the current month.</div>
 
       <div class="fg">
-        <label class="fl" for="totalHours">Total hours worked during the month *</label>
-        <input type="number" id="totalHours" min="0" max="744" step="0.5" inputmode="decimal" placeholder="e.g. 36"/>
+        <label class="fl" for="totalHours">Total hours worked during the month</label>
+        <input type="number" id="totalHours" readonly value="0" style="background:#eef2f7;font-weight:800;"/>
+        <div class="hint">Calculated automatically: 12-hour + 9-hour + 8-hour shifts + approved extension hours. Pending hours for compensation are <b>not</b> included.</div>
       </div>
 
       <div class="fl" style="margin-top:6px;">Details — shifts worked</div>
@@ -165,8 +176,9 @@
       <div class="sum-line" id="sumLine">Shifts total: 0 hrs</div>
 
       <div class="fg" style="margin-top:14px;">
-        <label class="fl" for="pendingComp">Pending hours for compensation</label>
+        <label class="fl" for="pendingComp" id="pendingLbl">Pending hours for compensation</label>
         <input type="number" id="pendingComp" min="0" max="744" step="0.5" inputmode="decimal" placeholder="0"/>
+        <div class="hint" id="pendingHint"></div>
       </div>
 
       <div class="fg">
@@ -227,6 +239,8 @@
 
   let _sess = null, _badge = '', _staff = null, _hist = [];
   let _ext = [];   // [{ date:'YYYY-MM-DD', hours:Number }]
+  let _bal = null; // ot_balances/{badge}: running pending balance (starting balance entered once)
+  const balRef = b => doc(db, 'bcot_overtime_secure', _key(), 'ot_balances', String(b));
 
   function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function num(id){ const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) ? v : 0; }
@@ -301,33 +315,81 @@
     document.getElementById('c9').textContent  = `= ${fmt(n9 * 9)} hrs`;
     document.getElementById('c8').textContent  = `= ${fmt(n8 * 8)} hrs`;
     const sum = n12 * 12 + n9 * 9 + n8 * 8 + extSum();
-    const total = num('totalHours');
+    document.getElementById('totalHours').value = sum;
     const line = document.getElementById('sumLine');
-    const mismatch = (n12 + n9 + n8 + extSum()) > 0 && total > 0 && Math.abs(sum - total) > 0.01;
-    line.className = 'sum-line' + (mismatch ? ' warn' : '');
-    line.textContent = `Shifts + extensions total: ${fmt(sum)} hrs` +
-      (mismatch ? ` — differs from the total hours entered (${fmt(total)}). Add a remark if this is expected.` : '');
+    line.className = 'sum-line';
+    line.textContent = `Total = ${fmt(n12 * 12)} + ${fmt(n9 * 9)} + ${fmt(n8 * 8)} + ${fmt(extSum())} (extensions) = ${fmt(sum)} hrs`;
   }
 
   function clearForm(){
-    ['totalHours','n12','n9','n8','pendingComp','remarks'].forEach(id => document.getElementById(id).value = '');
+    ['n12','n9','n8','remarks'].forEach(id => document.getElementById(id).value = '');
+    if (!_bal) document.getElementById('pendingComp').value = '';
     _ext = [];
     renderExt();
   }
 
   // ── Load an existing submission for the chosen month/year (edit mode) ───
+  // Pending hours: entered once by the staff member as a starting balance; after that the
+  // balance is calculated by the system (set by the administrator's monthly review).
+  function renderPendingField(){
+    const inp = document.getElementById('pendingComp');
+    const lbl = document.getElementById('pendingLbl');
+    const hint = document.getElementById('pendingHint');
+    if (_bal){
+      inp.readOnly = true; inp.style.background = '#eef2f7'; inp.style.fontWeight = '800';
+      inp.value = Number(_bal.balance ?? _bal.openingBalance) || 0;
+      lbl.textContent = 'Current pending balance (hours)';
+      hint.textContent = 'This is calculated from your monthly reviews. It can only be changed by the administrator.';
+    } else {
+      inp.readOnly = false; inp.style.background = ''; inp.style.fontWeight = '';
+      lbl.textContent = 'Pending hours for compensation — starting balance';
+      hint.textContent = 'Enter your pending hours once, if you have any. After you submit with a value it is locked and updated automatically.';
+    }
+  }
+
+  function renderFeedback(m, y, rec){
+    const fb = document.getElementById('feedback');
+    const cn = document.getElementById('carryNote');
+    // Current running pending balance (as last updated by the administrator)
+    const bal = _bal ? (Number(_bal.balance ?? _bal.openingBalance) || 0) : 0;
+    if (_bal && bal > 0){
+      cn.textContent = `Your current pending balance: ${fmt(bal)} hour${bal === 1 ? '' : 's'}.`;
+      cn.style.display = 'block';
+    } else cn.style.display = 'none';
+
+    if (!rec){ fb.style.display = 'none'; return; }
+    const r = rec.review;
+    fb.style.display = 'block';
+    if (!r){
+      fb.className = 'feedback waiting';
+      fb.innerHTML = `<h4>Administrator feedback — ${MONTHS[m-1]} ${y}</h4><div class="fb-note">Awaiting review. You will see your approved hours here once the administrator has reviewed your submission.</div>`;
+      return;
+    }
+    fb.className = 'feedback';
+    fb.innerHTML = `<h4>Administrator feedback — ${MONTHS[m-1]} ${y}</h4>
+      <div class="fb-grid">
+        <div class="fb-cell"><b>${fmt(Number(rec.totalHours)||0)}</b><span>Total hrs worked</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.target)||0)}</b><span>Monthly target</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.regularOtHours)||0)}</b><span>Regular overtime hrs</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.otherCompHours)||0)}</b><span>Other compensation hrs</span></div>
+        <div class="fb-cell"><b>${fmt(Number(r.closingPending)||0)}</b><span>Pending hrs (balance)</span></div>
+      </div>
+      <div class="fb-note" style="font-size:11px;color:#64748b;">Pending: previous ${fmt(Number(r.openingPending)||0)} + remaining overtime ${fmt(Number(r.remainingHours)||0)} − other compensation ${fmt(Number(r.otherCompHours)||0)} = ${fmt(Number(r.closingPending)||0)}${r.pendingAccepted ? ' &nbsp;·&nbsp; <b>Accepted by administrator</b>' : ''}</div>
+      ${r.note ? `<div class="fb-note"><b>Note:</b> ${esc(r.note)}</div>` : ''}
+      <div class="fb-note" style="color:#94a3b8;font-size:11px;">Reviewed ${esc(new Date(r.reviewedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}${r.reviewedBy ? ' by ' + esc(r.reviewedBy) : ''}</div>`;
+  }
+
   async function loadExisting(){
     const note = document.getElementById('existingNote');
     note.style.display = 'none';
     const m = Number(document.getElementById('monthSel').value);
     const y = Number(document.getElementById('yearSel').value);
     const rec = _hist.find(r => r.month === m && r.year === y);
+    renderFeedback(m, y, rec);
     if (!rec){ clearForm(); document.getElementById('submitBtn').textContent = '✓ Submit Overtime'; return; }
-    document.getElementById('totalHours').value  = rec.totalHours ?? '';
     document.getElementById('n12').value         = rec.shifts12 || '';
     document.getElementById('n9').value          = rec.shifts9 || '';
     document.getElementById('n8').value          = rec.shifts8 || '';
-    document.getElementById('pendingComp').value = rec.pendingCompHours || '';
     document.getElementById('remarks').value     = rec.remarks || '';
     _ext = Array.isArray(rec.extensionEntries) ? rec.extensionEntries.map(e => ({ date: e.date, hours: Number(e.hours) || 0 })) : [];
     renderExt();
@@ -341,12 +403,13 @@
     if (!_hist.length){ el.innerHTML = '<div class="empty">No submissions yet.</div>'; return; }
     const rows = [..._hist].sort((a,b) => (b.year - a.year) || (b.month - a.month));
     el.innerHTML = `<div class="tbl-wrap"><table>
-      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Pending comp.</th><th>Submitted</th></tr></thead>
+      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Target</th><th>Regular OT</th><th>Other comp.</th><th>Pending balance</th><th>Submitted</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
         <td style="white-space:nowrap;font-weight:700;">${MONTHS[r.month-1]} ${r.year}</td>
         <td>${fmt(Number(r.totalHours)||0)}</td>
         <td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td><td>${fmt(Number(r.extensionHours)||0)}</td>
-        <td>${fmt(Number(r.pendingCompHours)||0)}</td>
+        ${r.review ? `<td>${fmt(Number(r.review.target)||0)}</td><td><b>${fmt(Number(r.review.regularOtHours)||0)}</b></td><td><b>${fmt(Number(r.review.otherCompHours)||0)}</b></td><td><b>${fmt(Number(r.review.closingPending)||0)}</b></td>`
+                   : '<td colspan="4" style="color:#94a3b8;font-size:11px;">Awaiting review</td>'}
         <td style="white-space:nowrap;font-size:11px;color:#64748b;">${esc(new Date(r.updatedAt || r.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}</td>
       </tr>`).join('')}</tbody></table></div>`;
   }
@@ -354,15 +417,15 @@
   window.submitOvertime = async function(){
     const month = Number(document.getElementById('monthSel').value);
     const year  = Number(document.getElementById('yearSel').value);
-    const totalHours = parseFloat(document.getElementById('totalHours').value);
     const shifts12 = Math.floor(num('n12')), shifts9 = Math.floor(num('n9')), shifts8 = Math.floor(num('n8'));
-    const pendingCompHours = num('pendingComp');
+    const totalHours = shifts12 * 12 + shifts9 * 9 + shifts8 * 8 + extSum();   // pending hours are not part of the total
+    const pendingCompHours = _bal ? (Number(_bal.balance ?? _bal.openingBalance) || 0) : num('pendingComp');
     const remarks = document.getElementById('remarks').value.trim();
 
     if (!_badge){ ss('Your badge number was not found — contact admin.', false); return; }
     if (!_key()){ ss('config.js not found — cannot submit.', false); return; }
     if (!month || !year || year < 2020){ ss('Select a valid month and year.', false); return; }
-    if (!Number.isFinite(totalHours) || totalHours < 0){ ss('Enter the total hours worked during the month.', false); return; }
+    if (totalHours <= 0){ ss('Enter the shifts worked or add extension hours.', false); return; }
     if (shifts12 < 0 || shifts9 < 0 || shifts8 < 0 || pendingCompHours < 0){ ss('Values cannot be negative.', false); return; }
 
     const id = docIdFor(_badge, year, month);
@@ -383,7 +446,14 @@
     const btn = document.getElementById('submitBtn');
     btn.disabled = true;
     try {
-      await setDoc(subRef(id), entry);
+      await setDoc(subRef(id), entry, { merge: true });   // merge: keeps the administrator's review
+      // First time a pending balance is entered: record it as the starting balance (locked afterwards)
+      if (!_bal && pendingCompHours > 0){
+        const b = { badge: _badge, staffName: entry.staffName, openingBalance: pendingCompHours, openingBy: 'staff',
+                    balance: pendingCompHours, balanceAsOf: '', createdAt: nowIso };
+        await setDoc(balRef(_badge), b, { merge: true });
+        _bal = b; renderPendingField();
+      }
       const i = _hist.findIndex(r => r._id === id);
       if (i >= 0) _hist[i] = { _id: id, ...entry }; else _hist.push({ _id: id, ...entry });
       renderHistory();
@@ -420,7 +490,7 @@
     document.getElementById('yearSel').value  = String(def.year);
 
     renderExt();
-    ['n12','n9','n8','totalHours'].forEach(id => document.getElementById(id).addEventListener('input', updateShiftSums));
+    ['n12','n9','n8'].forEach(id => document.getElementById(id).addEventListener('input', updateShiftSums));
     document.getElementById('monthSel').addEventListener('change', loadExisting);
     document.getElementById('yearSel').addEventListener('change', loadExisting);
 
@@ -428,9 +498,12 @@
       if (_key() && _badge){
         const snap = await getDocs(query(subColl(), where('badge', '==', _badge)));
         snap.forEach(d => _hist.push({ _id: d.id, ...d.data() }));
+        const bs = await getDoc(balRef(_badge));
+        _bal = bs.exists() ? bs.data() : null;
       }
     } catch(e){ console.error(e); ss('Could not load your previous submissions.', false); }
 
+    renderPendingField();
     renderHistory();
     await loadExisting();
     document.getElementById('authOv').style.display = 'none';
