@@ -23,7 +23,7 @@
     .sumchip b{display:block;font-size:18px;color:var(--navy);} .sumchip span{font-size:10px;text-transform:uppercase;color:var(--muted);letter-spacing:.4px;}
 
     .table-wrap{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.1);overflow:auto;}
-    table{border-collapse:collapse;width:100%;min-width:1250px;}
+    table{border-collapse:collapse;width:100%;min-width:1280px;}
     th{background:var(--navy);color:#fff;padding:7px 6px;font-size:11px;text-align:center;position:sticky;top:0;white-space:nowrap;}
     th.rev{background:var(--teal);}
     td{padding:5px 6px;border-top:1px solid var(--border);text-align:center;vertical-align:middle;}
@@ -62,7 +62,9 @@
     </select>
     <label>Year</label>
     <input type="number" id="yearSel" style="width:76px"/>
-    <input type="text" id="searchBox" placeholder="Name or badge…" style="min-width:170px;"/>
+    <label title="Maximum regular overtime hours per month">Regular OT cap</label>
+    <input type="number" id="capInput" min="0" step="0.5" value="75" style="width:64px"/>
+    <input type="text" id="searchBox" placeholder="Name or badge…" style="min-width:150px;"/>
     <select id="statusFilter">
       <option value="">All</option><option value="open">Not reviewed</option><option value="done">Reviewed</option>
     </select>
@@ -74,10 +76,11 @@
   </div>
 
   <p class="hint no-print">
-    <b>Total hrs</b> = the staff member's 12h / 9h / 8h shifts + approved extensions (pending hours are <b>not</b> part of it). Split the total into hours
-    <b>approved as Regular overtime</b> and hours given as <b>Compensation</b> (these two should add up to the total). The <b>Pending</b> hours are separate —
-    enter how many of them you <b>approve</b>; approved pending hours are
-    recorded and appear in the <b>Carried from previous month</b> column next month. Staff see these numbers on their own Submit Overtime page after you save.
+    <b>Total</b> = 12h / 9h / 8h shifts + approved extensions. Set each person's <b>Target</b> (hours they must work; it is remembered for next month).
+    <b>Excess</b> = Total − Target. <b>Regular OT</b> = Excess up to the cap (you can overwrite it). <b>Remaining</b> = Excess − Regular OT.
+    Enter the <b>Other comp. (BCOT)</b> hours you compensate — they can also use the opening pending balance.
+    <b>New pending</b> = Opening pending + Remaining − Other comp. The opening pending is the balance the staff member entered once (you can correct it here).
+    Tick <b>Accepted</b> to note that you accepted the pending balance — it doesn't change any hours.
   </p>
 
   <div class="chips" id="chips"></div>
@@ -85,13 +88,14 @@
   <div class="table-wrap">
     <table>
       <thead><tr>
-        <th>#</th><th>Badge</th><th>Name</th><th>Role</th><th>Area</th>
-        <th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Staff: pending comp.</th><th>Remarks</th>
-        <th title="Approved pending hours recorded from last month">Carried from prev. month</th>
-        <th class="rev">Regular OT hrs</th><th class="rev">Compensation hrs</th><th class="rev">Pending hrs</th><th class="rev">Approved pending hrs</th><th class="rev">Note to staff</th>
+        <th>#</th><th>Badge</th><th>Name</th><th>Area</th>
+        <th>12h / 9h / 8h</th><th>Ext.</th><th>Total hrs</th>
+        <th class="rev">Target</th><th>Excess</th><th class="rev">Regular OT</th><th>Remaining</th>
+        <th class="rev">Other comp. (BCOT)</th><th class="rev">Opening pending</th><th>New pending</th>
+        <th class="rev">Accepted</th><th class="rev">Note to staff</th>
         <th>Status</th><th class="no-print"></th>
       </tr></thead>
-      <tbody id="tbody"><tr><td colspan="20" class="empty">Loading…</td></tr></tbody>
+      <tbody id="tbody"><tr><td colspan="18" class="empty">Loading…</td></tr></tbody>
     </table>
   </div>
 
@@ -109,7 +113,7 @@
 <script src="js/auth.js?v=18"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, collection, doc, getDocs, setDoc, query, where }
+  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where }
     from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const app = initializeApp({
@@ -123,26 +127,32 @@
 
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const _key = () => (window.BCOT_APP_KEY || '').trim();
-  const coll = () => collection(db, 'bcot_overtime_secure', _key(), 'ot_submissions');
-  const ref  = id => doc(db, 'bcot_overtime_secure', _key(), 'ot_submissions', id);
+  const base = (...p) => ['bcot_overtime_secure', _key(), ...p];
+  const coll    = () => collection(db, ...base('ot_submissions'));
+  const subRef  = id => doc(db, ...base('ot_submissions', id));
+  const balColl = () => collection(db, ...base('ot_balances'));
+  const balRef  = b  => doc(db, ...base('ot_balances', String(b)));
+  const setRef  = () => doc(db, ...base('app_config', 'ot_settings'));
 
   let _sess = null;
-  let _rows = [];        // current month submissions (with local review state)
-  let _prev = new Map(); // badge -> previous month doc
+  let _rows = [];          // current month submissions with local review state
+  let _prev = new Map();   // badge -> previous month submission
   let _prevAll = [];
+  let _bal  = new Map();   // badge -> ot_balances doc
+  let _cap  = 75;
 
   const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const n = v => { const x = parseFloat(v); return Number.isFinite(x) ? x : 0; };
   const fmt = v => Number.isInteger(v) ? String(v) : (Math.round(v * 100) / 100).toString();
   const curM = () => Number(document.getElementById('monthSel').value);
   const curY = () => Number(document.getElementById('yearSel').value);
+  const ym = (y, m) => `${y}-${String(m).padStart(2,'0')}`;
 
   function ss(msg, ok = true){
     const el = document.getElementById('statusBox');
     el.textContent = msg; el.style.cssText = `display:block;background:${ok ? '#166534' : '#dc2626'};color:#fff;`;
     clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', ok ? 3200 : 5000);
   }
-
   function defaultPeriod(now = new Date()){
     let m = now.getMonth() + 1, y = now.getFullYear();
     if (now.getDate() <= 5){ m -= 1; if (m < 1){ m = 12; y -= 1; } }
@@ -150,53 +160,87 @@
   }
   const prevPeriod = (m, y) => m === 1 ? { month: 12, year: y - 1 } : { month: m - 1, year: y };
 
-  function reviewState(rec){
-    const r = rec.review;
-    if (r) return { regular: n(r.regularOtHours), comp: n(r.compHours), pending: n(r.pendingHours), approved: n(r.approvedPendingHours), note: r.note || '', reviewed: true };
-    // Suggested starting values: total hours as Regular OT; pending hours (separate from the total) as reported by the staff member
-    return { regular: n(rec.totalHours), comp: 0, pending: n(rec.pendingCompHours), approved: 0, note: '', reviewed: false };
+  // ── Review state for a row ──────────────────────────────────────────────
+  // s = { target:''|num, regular:null|num (null = automatic), other:num, opening:num, accepted:bool, note:str, reviewed:bool }
+  function initialOpening(r){
+    const p = prevPeriod(r.month, r.year);
+    const prev = _prev.get(String(r.badge));
+    if (prev?.review && prev.month === p.month && prev.year === p.year && prev.review.closingPending != null) return n(prev.review.closingPending);
+    const b = _bal.get(String(r.badge));
+    if (!b) return 0;
+    if (b.balanceAsOf && b.balanceAsOf < ym(r.year, r.month)) return n(b.balance);
+    return n(b.openingBalance ?? b.balance);
+  }
+  function reviewState(r){
+    const rv = r.review;
+    if (rv) return { target: rv.target ?? '', regular: n(rv.regularOtHours), regularAuto: !!rv.regularAuto, other: n(rv.otherCompHours),
+                     opening: n(rv.openingPending), accepted: !!rv.pendingAccepted, note: rv.note || '', reviewed: true };
+    const b = _bal.get(String(r.badge));
+    return { target: b?.defaultTarget ?? '', regular: null, regularAuto: true, other: 0, opening: initialOpening(r), accepted: false, note: '', reviewed: false };
+  }
+  function calc(r){
+    const s = r._s, total = n(r.totalHours);
+    const hasTarget = s.target !== '' && s.target != null && Number.isFinite(parseFloat(s.target));
+    const target = hasTarget ? n(s.target) : null;
+    const excess = hasTarget ? Math.max(0, total - target) : null;
+    const auto = hasTarget ? Math.min(excess, _cap) : null;
+    const useAuto = s.regular == null || s.regularAuto;
+    const regular = hasTarget ? (useAuto ? auto : n(s.regular)) : null;
+    const remaining = hasTarget ? excess - regular : null;
+    const closing = hasTarget ? n(s.opening) + remaining - n(s.other) : null;
+    let err = null;
+    if (!hasTarget) err = 'Set the target first.';
+    else if (regular < 0 || n(s.other) < 0 || n(s.opening) < 0) err = 'Hours cannot be negative.';
+    else if (regular > excess + 0.001) err = 'Regular OT cannot exceed the excess.';
+    else if (closing < -0.001) err = 'Other compensation exceeds remaining hours + opening pending.';
+    return { total, target, excess, auto, regular, remaining, closing, err };
   }
 
   async function loadAll(){
     const m = curM(), y = curY();
     if (!_key()){ ss('config.js not found.', false); return; }
     const body = document.getElementById('tbody');
-    body.innerHTML = '<tr><td colspan="20" class="empty">Loading…</td></tr>';
+    body.innerHTML = '<tr><td colspan="18" class="empty">Loading…</td></tr>';
     try {
-      const [cur, prv] = await Promise.all([
+      const p = prevPeriod(m, y);
+      const [cur, prv, bals, st] = await Promise.all([
         getDocs(query(coll(), where('year', '==', y), where('month', '==', m))),
-        (() => { const p = prevPeriod(m, y); return getDocs(query(coll(), where('year', '==', p.year), where('month', '==', p.month))); })()
+        getDocs(query(coll(), where('year', '==', p.year), where('month', '==', p.month))),
+        getDocs(balColl()),
+        getDoc(setRef())
       ]);
-      _rows = []; cur.forEach(d => { const r = { _id: d.id, ...d.data() }; r._s = reviewState(r); r._dirty = false; _rows.push(r); });
-      _rows.sort((a, b) => String(a.staffName || '').localeCompare(String(b.staffName || '')));
+      _bal = new Map(); bals.forEach(d => _bal.set(String(d.id), d.data()));
+      if (st.exists() && Number.isFinite(parseFloat(st.data().regularCap))) _cap = n(st.data().regularCap);
+      document.getElementById('capInput').value = _cap;
       _prevAll = []; _prev = new Map();
       prv.forEach(d => { const r = { _id: d.id, ...d.data() }; _prevAll.push(r); _prev.set(String(r.badge), r); });
-    } catch(e){ console.error(e); body.innerHTML = `<tr><td colspan="20" class="empty">Load failed: ${esc(e?.message || e)}</td></tr>`; return; }
+      _rows = []; cur.forEach(d => { const r = { _id: d.id, ...d.data() }; r._s = reviewState(r); r._dirty = false; _rows.push(r); });
+      _rows.sort((a, b) => String(a.staffName || '').localeCompare(String(b.staffName || '')));
+    } catch(e){ console.error(e); body.innerHTML = `<tr><td colspan="18" class="empty">Load failed: ${esc(e?.message || e)}</td></tr>`; return; }
     render();
   }
 
-  const carriedIn = r => n(_prev.get(String(r.badge))?.review?.approvedPendingHours);
-
   function rowHtml(r, i){
-    const s = r._s, total = n(r.totalHours);
-    const sum = s.regular + s.comp;   // pending hours are separate from the total
-    const mismatch = Math.abs(sum - total) > 0.01;
-    const badApproved = s.approved > s.pending + 0.001;
-    const cin = carriedIn(r);
+    const s = r._s, c = calc(r);
+    const bad = c.err && s.target !== '' ? 'bad' : '';
+    const dash = v => v == null ? '—' : fmt(v);
     return `<tr class="${r._dirty ? 'dirty' : ''} ${s.reviewed && !r._dirty ? 'done' : ''}" data-id="${esc(r._id)}">
-      <td>${i + 1}</td><td><b>${esc(r.badge)}</b></td><td class="l">${esc(r.staffName)}</td><td>${esc(r.role)}</td><td>${esc(r.area)}</td>
-      <td><b>${fmt(total)}</b></td><td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td>
+      <td>${i + 1}</td><td><b>${esc(r.badge)}</b></td>
+      <td class="l" title="${esc(r.remarks ? 'Staff remarks: ' + r.remarks : '')}">${esc(r.staffName)}${r.remarks ? ' <span style="cursor:help;">💬</span>' : ''}</td>
+      <td>${esc(r.area)}</td>
+      <td>${r.shifts12 || 0} / ${r.shifts9 || 0} / ${r.shifts8 || 0}</td>
       <td>${fmt(n(r.extensionHours))}${(r.extensionEntries || []).length ? ` <span title="${esc((r.extensionEntries).map(e => e.date + ': ' + e.hours + 'h').join('\n'))}" style="cursor:help;">ⓘ</span>` : ''}</td>
-      <td>${fmt(n(r.pendingCompHours))}</td>
-      <td class="rem" title="${esc(r.remarks)}">${esc(r.remarks)}</td>
-      <td class="${cin ? 'carry' : ''}">${cin ? fmt(cin) : '—'}</td>
-      <td><input class="num ${mismatch ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="regular" value="${s.regular}"/></td>
-      <td><input class="num ${mismatch ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="comp" value="${s.comp}"/></td>
-      <td><input class="num ${mismatch ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="pending" value="${s.pending}"/></td>
-      <td><input class="num ${badApproved ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="approved" value="${s.approved}"/><br>
-          <button class="mini no-print" data-act="approveAll" type="button">Approve all</button></td>
+      <td><b>${fmt(c.total)}</b></td>
+      <td><input class="num ${s.target === '' ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="target" value="${esc(s.target)}" placeholder="?"/></td>
+      <td>${dash(c.excess)}</td>
+      <td><input class="num" type="number" min="0" step="0.5" data-f="regular" value="${s.regular != null && !s.regularAuto ? s.regular : ''}" placeholder="${c.auto == null ? '' : fmt(c.auto)}" title="Leave empty for automatic (excess up to the cap)"/></td>
+      <td>${dash(c.remaining)}</td>
+      <td><input class="num ${bad}" type="number" min="0" step="0.5" data-f="other" value="${s.other}"/></td>
+      <td><input class="num" type="number" min="0" step="0.5" data-f="opening" value="${s.opening}"/></td>
+      <td class="${c.closing != null ? 'carry' : ''}">${dash(c.closing)}</td>
+      <td><input type="checkbox" data-f="accepted" ${s.accepted ? 'checked' : ''}/></td>
       <td><input class="note" type="text" data-f="note" value="${esc(s.note)}" placeholder="Optional"/></td>
-      <td class="st">${r._dirty ? 'Unsaved' : s.reviewed ? '✓ Reviewed' : 'Not reviewed'}${mismatch ? `<div style="color:#b91c1c;font-size:10px;">Regular + Comp. = ${fmt(sum)} ≠ ${fmt(total)}</div>` : ''}</td>
+      <td class="st">${r._dirty ? 'Unsaved' : s.reviewed ? '✓ Reviewed' : 'Not reviewed'}${c.err && s.target !== '' ? `<div style="color:#b91c1c;font-size:10px;max-width:130px;">${esc(c.err)}</div>` : ''}</td>
       <td class="no-print"><button data-act="save" type="button" ${r._dirty ? '' : 'disabled'}>Save</button></td>
     </tr>`;
   }
@@ -216,78 +260,94 @@
     const body = document.getElementById('tbody');
     const vis = visibleRows();
     body.innerHTML = vis.length ? vis.map((r, i) => rowHtml(r, i)).join('')
-      : `<tr><td colspan="20" class="empty">${_rows.length ? 'No rows match the filter.' : `No overtime submissions for ${MONTHS[curM()-1]} ${curY()}.`}</td></tr>`;
+      : `<tr><td colspan="18" class="empty">${_rows.length ? 'No rows match the filter.' : `No overtime submissions for ${MONTHS[curM()-1]} ${curY()}.`}</td></tr>`;
     renderChips(); renderCarryCard();
   }
 
   function renderChips(){
-    const t = (f) => _rows.reduce((s, r) => s + f(r), 0);
+    const cs = _rows.map(calc);
+    const sum = f => cs.reduce((t, c) => t + (f(c) || 0), 0);
     const reviewed = _rows.filter(r => r._s.reviewed && !r._dirty).length;
     const chip = (v, l) => `<div class="sumchip"><b>${v}</b><span>${l}</span></div>`;
     document.getElementById('chips').innerHTML =
       chip(`${_rows.length}`, 'Submissions') + chip(`${reviewed} / ${_rows.length}`, 'Reviewed') +
-      chip(fmt(t(r => n(r.totalHours))), 'Total hrs submitted') +
-      chip(fmt(t(r => r._s.regular)), 'Regular OT hrs') + chip(fmt(t(r => r._s.comp)), 'Compensation hrs') +
-      chip(fmt(t(r => r._s.pending)), 'Pending hrs') + chip(fmt(t(r => r._s.approved)), 'Approved pending hrs');
+      chip(fmt(sum(c => c.total)), 'Total hrs') + chip(fmt(sum(c => c.excess)), 'Excess hrs') +
+      chip(fmt(sum(c => c.regular)), 'Regular OT hrs') +
+      chip(fmt(_rows.reduce((t, r) => t + n(r._s.other), 0)), 'Other comp. hrs') +
+      chip(fmt(sum(c => c.closing)), 'New pending hrs');
   }
 
-  // Staff who had approved pending hours last month but have no submission this month
+  // Staff who carry a pending balance from last month but have not submitted this month
   function renderCarryCard(){
     const p = prevPeriod(curM(), curY());
     const have = new Set(_rows.map(r => String(r.badge)));
-    const orphans = _prevAll.filter(r => n(r.review?.approvedPendingHours) > 0 && !have.has(String(r.badge)));
+    const orphans = _prevAll.filter(r => n(r.review?.closingPending) > 0 && !have.has(String(r.badge)));
     const card = document.getElementById('carryCard');
     if (!orphans.length){ card.style.display = 'none'; return; }
-    document.getElementById('carryTitle').textContent = `Approved pending hours from ${MONTHS[p.month-1]} ${p.year} — no submission yet this month`;
-    document.getElementById('carryBody').innerHTML = orphans.map(r => `${esc(r.staffName)} (${esc(r.badge)}): <b>${fmt(n(r.review.approvedPendingHours))} hrs</b>`).join(' &nbsp;·&nbsp; ');
+    document.getElementById('carryTitle').textContent = `Pending balance from ${MONTHS[p.month-1]} ${p.year} — no submission yet this month`;
+    document.getElementById('carryBody').innerHTML = orphans.map(r => `${esc(r.staffName)} (${esc(r.badge)}): <b>${fmt(n(r.review.closingPending))} hrs</b>`).join(' &nbsp;·&nbsp; ');
     card.style.display = '';
   }
 
   // ── Edit handling ───────────────────────────────────────────────────────
   const byId = id => _rows.find(r => r._id === id);
-  document.getElementById('tbody').addEventListener('input', e => {
+  function onEdit(e){
     const tr = e.target.closest('tr[data-id]'); const f = e.target.dataset.f;
     if (!tr || !f) return;
     const r = byId(tr.dataset.id); if (!r) return;
-    r._s[f] = f === 'note' ? e.target.value : n(e.target.value);
+    const v = e.target;
+    if (f === 'note') r._s.note = v.value;
+    else if (f === 'accepted') r._s.accepted = v.checked;
+    else if (f === 'target') r._s.target = v.value === '' ? '' : n(v.value);
+    else if (f === 'regular'){ if (v.value === '') { r._s.regular = null; r._s.regularAuto = true; } else { r._s.regular = n(v.value); r._s.regularAuto = false; } }
+    else r._s[f] = n(v.value);
     r._dirty = true;
-    // Re-render only this row's flags (keeps focus): update status/warnings lightly
-    const keep = { f, pos: e.target.selectionStart };
+    const keep = { f, pos: v.selectionStart };
     const idx = visibleRows().indexOf(r);
     tr.outerHTML = rowHtml(r, idx);
     const nt = document.querySelector(`tr[data-id="${CSS.escape(r._id)}"] [data-f="${keep.f}"]`);
-    if (nt){ nt.focus(); try { nt.setSelectionRange(keep.pos, keep.pos); } catch {} }
+    if (nt && nt.type !== 'checkbox'){ nt.focus(); try { nt.setSelectionRange(keep.pos, keep.pos); } catch {} }
     renderChips();
-  });
+  }
+  document.getElementById('tbody').addEventListener('input', onEdit);
+  document.getElementById('tbody').addEventListener('change', e => { if (e.target.type === 'checkbox') onEdit(e); });
   document.getElementById('tbody').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
-    const tr = b.closest('tr[data-id]'); const r = byId(tr.dataset.id); if (!r) return;
-    if (b.dataset.act === 'approveAll'){ r._s.approved = r._s.pending; r._dirty = true; render(); }
-    else if (b.dataset.act === 'save') saveRow(r);
+    const r = byId(b.closest('tr[data-id]').dataset.id); if (r && b.dataset.act === 'save') saveRow(r);
   });
   ['searchBox','statusFilter'].forEach(id => document.getElementById(id).addEventListener('input', render));
   document.getElementById('monthSel').addEventListener('change', loadAll);
   document.getElementById('yearSel').addEventListener('change', loadAll);
+  document.getElementById('capInput').addEventListener('change', async e => {
+    const v = n(e.target.value); if (v < 0) { e.target.value = _cap; return; }
+    _cap = v;
+    try { await setDoc(setRef(), { regularCap: v }, { merge: true }); ss(`Regular OT cap set to ${fmt(v)} hrs ✅`); }
+    catch(err){ ss('Could not save the cap: ' + (err?.message || err), false); }
+    render();
+  });
 
   // ── Save ────────────────────────────────────────────────────────────────
-  function reviewPayload(r){
-    const reviewer = [_sess.nameTitle, _sess.name].filter(Boolean).join(' ') || 'Admin';
-    return { review: {
-      regularOtHours: n(r._s.regular), compHours: n(r._s.comp), pendingHours: n(r._s.pending),
-      approvedPendingHours: n(r._s.approved), note: String(r._s.note || '').trim(),
-      reviewedBy: reviewer, reviewedAt: new Date().toISOString()
-    } };
-  }
-  function validate(r){
-    if (r._s.regular < 0 || r._s.comp < 0 || r._s.pending < 0 || r._s.approved < 0) return `${r.staffName}: hours cannot be negative.`;
-    if (r._s.approved > r._s.pending + 0.001) return `${r.staffName}: approved pending hours cannot exceed pending hours.`;
-    return null;
-  }
   async function saveRow(r, quiet = false){
-    const err = validate(r); if (err){ ss(err, false); return false; }
+    const c = calc(r);
+    if (c.err){ ss(`${r.staffName}: ${c.err}`, false); return false; }
+    const s = r._s;
+    const reviewer = [_sess.nameTitle, _sess.name].filter(Boolean).join(' ') || 'Admin';
+    const review = {
+      target: c.target, regularCap: _cap, excessHours: c.excess, regularOtHours: c.regular, regularAuto: !!(s.regular == null || s.regularAuto),
+      remainingHours: c.remaining, otherCompHours: n(s.other), openingPending: n(s.opening), closingPending: c.closing,
+      pendingAccepted: !!s.accepted, note: String(s.note || '').trim(), reviewedBy: reviewer, reviewedAt: new Date().toISOString()
+    };
     try {
-      await setDoc(ref(r._id), reviewPayload(r), { merge: true });   // merge keeps the staff's own fields
-      r.review = reviewPayload(r).review; r._s.reviewed = true; r._dirty = false;
+      await setDoc(subRef(r._id), { review }, { merge: true });   // merge keeps the staff's own fields
+      // Running pending balance (+ remembered target) per staff member
+      const b = _bal.get(String(r.badge)) || {};
+      const period = ym(r.year, r.month);
+      const upd = { badge: String(r.badge), staffName: r.staffName || '', defaultTarget: c.target };
+      if (b.openingBalance == null){ upd.openingBalance = n(s.opening); upd.openingBy = 'admin'; }
+      if (!b.balanceAsOf || b.balanceAsOf <= period){ upd.balance = c.closing; upd.balanceAsOf = period; }
+      await setDoc(balRef(r.badge), upd, { merge: true });
+      _bal.set(String(r.badge), { ...b, ...upd });
+      r.review = review; s.reviewed = true; r._dirty = false;
       if (!quiet){ ss(`Saved — ${r.staffName} ✅`); render(); }
       return true;
     } catch(e){ console.error(e); ss('Save failed: ' + (e?.message || e), false); return false; }
@@ -304,14 +364,15 @@
 
   window.exportExcel = function(){
     if (!_rows.length){ ss('Nothing to export.', false); return; }
-    const data = _rows.map(r => ({
+    const data = _rows.map(r => { const c = calc(r), s = r._s; return {
       Badge: r.badge, Name: r.staffName, Role: r.role, Area: r.area,
-      'Total hrs': n(r.totalHours), '12h shifts': r.shifts12 || 0, '9h shifts': r.shifts9 || 0, '8h shifts': r.shifts8 || 0,
-      'Approved extension hrs': n(r.extensionHours), 'Staff pending comp. hrs': n(r.pendingCompHours), 'Staff remarks': r.remarks || '',
-      'Carried from prev. month': carriedIn(r),
-      'Regular OT hrs': r._s.regular, 'Compensation hrs': r._s.comp, 'Pending hrs': r._s.pending, 'Approved pending hrs': r._s.approved,
-      'Note to staff': r._s.note, Reviewed: r._s.reviewed && !r._dirty ? 'Yes' : 'No'
-    }));
+      '12h shifts': r.shifts12 || 0, '9h shifts': r.shifts9 || 0, '8h shifts': r.shifts8 || 0,
+      'Approved extension hrs': n(r.extensionHours), 'Total hrs': c.total,
+      Target: c.target ?? '', 'Excess hrs': c.excess ?? '', 'Regular OT hrs': c.regular ?? '', 'Remaining hrs': c.remaining ?? '',
+      'Other comp. (BCOT) hrs': n(s.other), 'Opening pending': n(s.opening), 'New pending': c.closing ?? '',
+      'Pending accepted': s.accepted ? 'Yes' : 'No', 'Staff remarks': r.remarks || '', 'Note to staff': s.note,
+      Reviewed: s.reviewed && !r._dirty ? 'Yes' : 'No'
+    }; });
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'OT Submissions');
     XLSX.writeFile(wb, `OT_Submissions_${curY()}-${String(curM()).padStart(2,'0')}.xlsx`);
