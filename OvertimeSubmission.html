@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+  <meta http-equiv="Pragma" content="no-cache"/>
+  <meta http-equiv="Expires" content="0"/>
+  <title>Submit Overtime — KAMC-WR</title>
+  <style>
+    :root{
+      --navy:#1a4f8b; --teal:#0f766e; --green:#16a34a; --red:#dc2626; --amber:#d97706;
+      --bg:#f1f5f9; --border:#e2e8f0; --muted:#64748b;
+    }
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:Arial,sans-serif;background:var(--bg);color:#1e293b;font-size:13px;}
+
+    #authOv{position:fixed;inset:0;background:var(--bg);z-index:9999;display:flex;align-items:center;justify-content:center;}
+    .spinner{width:34px;height:34px;border:3px solid #dbe4ee;border-top-color:var(--navy);border-radius:50%;margin:0 auto 14px;animation:spin .8s linear infinite;}
+    @keyframes spin{to{transform:rotate(360deg);}}
+
+    .topbar{background:linear-gradient(135deg,var(--navy),var(--teal));color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);flex-wrap:wrap;}
+    .topbar-title{font-size:15px;font-weight:800;}
+    .topbar-sub{font-size:11px;opacity:.8;margin-top:2px;}
+    .topbar-name{font-size:12px;font-weight:700;opacity:.85;background:rgba(255,255,255,.15);padding:4px 10px;border-radius:12px;white-space:nowrap;}
+
+    button{cursor:pointer;border:none;border-radius:8px;font-size:12px;font-weight:700;padding:8px 16px;font-family:Arial,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+    .btn-green{background:var(--green);color:#fff;} .btn-green:hover{background:#15803d;}
+    .btn-green:disabled{opacity:.6;cursor:not-allowed;}
+    .btn-ghost{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.3);} .btn-ghost:hover{background:rgba(255,255,255,.28);}
+
+    .page{max-width:720px;margin:0 auto;padding:16px 14px;}
+    .card{background:#fff;border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.09);border:1px solid var(--border);padding:18px 20px;margin-bottom:14px;}
+    .card-title{font-size:14px;font-weight:800;color:var(--navy);margin-bottom:14px;border-bottom:2px solid var(--border);padding-bottom:8px;}
+
+    .fg{margin-bottom:13px;}
+    .fl{display:block;font-size:11px;font-weight:700;color:#374151;margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px;}
+    .fg input,.fg textarea,.fg select{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:7px;font-size:13px;font-family:Arial,sans-serif;outline:none;}
+    .fg input:focus,.fg select:focus,.fg textarea:focus{border-color:var(--navy);box-shadow:0 0 0 2px rgba(26,79,139,.1);}
+    .fr{display:flex;gap:12px;} .fr .fg{flex:1;}
+    .hint{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.5;}
+    .info-box{background:#f8fafc;border-radius:8px;padding:10px 12px;font-size:12px;color:#374151;margin-bottom:14px;border:1px solid var(--border);line-height:1.6;}
+    .existing{display:none;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:14px;}
+
+    .shift-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end;}
+    .shift-box{border:1px solid var(--border);border-radius:10px;padding:12px;background:#f8fafc;}
+    .shift-title{font-size:12px;font-weight:800;color:var(--navy);margin-bottom:8px;}
+    .shift-box .calc{font-size:11px;color:var(--muted);margin-top:5px;}
+    .details-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;}
+    .btn-outline{background:#fff;color:#334155;border:1px solid var(--border);} .btn-outline:hover{background:#f8fafc;border-color:#cbd5e1;}
+    .btn-teal{background:var(--teal);color:#fff;} .btn-teal:hover{background:#0b5c56;}
+    .shift-box input[readonly]{background:#eef2f7;color:#0f172a;font-weight:700;}
+    .shift-box .btn-outline{width:100%;margin-top:8px;font-size:11px;padding:7px 8px;}
+    .mbd{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:8000;}
+    .mbd.show{display:flex;}
+    .mbox{background:#fff;border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.25);width:min(440px,96%);max-height:90vh;overflow-y:auto;}
+    .mhd{padding:13px 18px;border-radius:14px 14px 0 0;display:flex;align-items:center;justify-content:space-between;color:#fff;background:linear-gradient(135deg,var(--navy),var(--teal));font-weight:800;font-size:14px;}
+    .mhd button{background:transparent;color:#fff;font-size:20px;padding:0 4px;}
+    .mbody{padding:16px 18px;} .mft{padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;}
+    .ext-list{margin-top:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+    .ext-item{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-top:1px solid var(--border);font-size:12px;}
+    .ext-item:first-child{border-top:none;}
+    .ext-item button{background:#fef2f2;color:var(--red);padding:3px 9px;font-size:11px;}
+    .ext-total{padding:7px 10px;background:#f1f5f9;font-weight:800;font-size:12px;display:flex;justify-content:space-between;}
+    .sum-line{margin-top:12px;font-size:12px;padding:8px 12px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;}
+    .sum-line.warn{background:#fffbeb;border-color:#fde68a;color:#92400e;}
+
+    .tbl-wrap{overflow-x:auto;}
+    table{width:100%;border-collapse:collapse;font-size:12px;}
+    th{background:#f1f5f9;text-align:left;padding:6px 8px;font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.3px;}
+    td{padding:6px 8px;border-top:1px solid var(--border);}
+    .empty{color:#94a3b8;font-size:12px;padding:6px 0;}
+
+    #statusBox{position:fixed;top:14px;right:14px;padding:10px 16px;border-radius:8px;color:#fff;display:none;z-index:9998;font-size:12px;font-weight:700;max-width:90vw;}
+
+    @media(max-width:560px){
+      .fr{display:block;} .details-grid{grid-template-columns:1fr 1fr;}
+      .fg input,.fg textarea,.fg select{font-size:16px;}
+    }
+  </style>
+</head>
+<body>
+
+<div id="authOv">
+  <div style="text-align:center;color:#64748b;">
+    <div class="spinner"></div>
+    <div style="font-size:14px;">Verifying access…</div>
+  </div>
+</div>
+
+<div id="main" style="display:none;">
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <img src="MNGHA-Crest.png" alt="MNGHA" style="height:42px;width:42px;border-radius:50%;background:#fff;object-fit:contain;padding:3px;flex-shrink:0;" onerror="this.style.visibility='hidden'"/>
+      <div>
+        <div class="topbar-title">Submit Overtime</div>
+        <div class="topbar-sub" id="topbarSub">KAMC-WR · Pharmaceutical Care</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span class="topbar-name" id="topbarName"></span>
+      <button class="btn-ghost" onclick="goBack()">← Back</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="card">
+      <div class="card-title">Monthly Overtime Submission</div>
+
+      <div class="info-box">
+        Record the overtime you worked for a month. Submitting again for the same month updates your earlier submission.
+      </div>
+      <div class="existing" id="existingNote"></div>
+
+      <div class="fr">
+        <div class="fg">
+          <label class="fl" for="monthSel">Month *</label>
+          <select id="monthSel">
+            <option value="1">January</option><option value="2">February</option><option value="3">March</option>
+            <option value="4">April</option><option value="5">May</option><option value="6">June</option>
+            <option value="7">July</option><option value="8">August</option><option value="9">September</option>
+            <option value="10">October</option><option value="11">November</option><option value="12">December</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label class="fl" for="yearSel">Year *</label>
+          <input type="number" id="yearSel" min="2020" max="2100" step="1"/>
+        </div>
+      </div>
+      <div class="hint" style="margin:-6px 0 13px;">Defaults to last month during the first 5 days of a month, otherwise the current month.</div>
+
+      <div class="fg">
+        <label class="fl" for="totalHours">Total hours worked during the month *</label>
+        <input type="number" id="totalHours" min="0" max="744" step="0.5" inputmode="decimal" placeholder="e.g. 36"/>
+      </div>
+
+      <div class="fl" style="margin-top:6px;">Details — shifts worked</div>
+      <div class="details-grid">
+        <div class="shift-box">
+          <div class="shift-title">12-hour shifts</div>
+          <label class="fl" for="n12">Times worked</label>
+          <input type="number" id="n12" min="0" max="31" step="1" inputmode="numeric" placeholder="0"/>
+          <div class="calc" id="c12">= 0 hrs</div>
+        </div>
+        <div class="shift-box">
+          <div class="shift-title">9-hour shifts</div>
+          <label class="fl" for="n9">Times worked</label>
+          <input type="number" id="n9" min="0" max="31" step="1" inputmode="numeric" placeholder="0"/>
+          <div class="calc" id="c9">= 0 hrs</div>
+        </div>
+        <div class="shift-box">
+          <div class="shift-title">8-hour shifts</div>
+          <label class="fl" for="n8">Times worked</label>
+          <input type="number" id="n8" min="0" max="31" step="1" inputmode="numeric" placeholder="0"/>
+          <div class="calc" id="c8">= 0 hrs</div>
+        </div>
+        <div class="shift-box">
+          <div class="shift-title">Approved extension hours</div>
+          <label class="fl" for="extTotal">Total (auto-summed)</label>
+          <input type="number" id="extTotal" readonly value="0"/>
+          <button type="button" class="btn-outline" onclick="openExtModal()">＋ Add / view extensions</button>
+          <div class="calc" id="cExt">No extensions added</div>
+        </div>
+      </div>
+      <div class="sum-line" id="sumLine">Shifts total: 0 hrs</div>
+
+      <div class="fg" style="margin-top:14px;">
+        <label class="fl" for="pendingComp">Pending hours for compensation</label>
+        <input type="number" id="pendingComp" min="0" max="744" step="0.5" inputmode="decimal" placeholder="0"/>
+      </div>
+
+      <div class="fg">
+        <label class="fl" for="remarks">Remarks</label>
+        <textarea id="remarks" rows="3" placeholder="Anything the approver should know (optional)…"></textarea>
+      </div>
+
+      <button class="btn-green" id="submitBtn" onclick="submitOvertime()">✓ Submit Overtime</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">My Previous Submissions</div>
+      <div id="histList"><span class="empty">Loading…</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Extension hours modal -->
+<div id="mExt" class="mbd">
+  <div class="mbox">
+    <div class="mhd"><span>Approved Extension Hours</span><button onclick="closeExtModal()">✕</button></div>
+    <div class="mbody">
+      <div class="info-box" style="margin-bottom:12px;">Add each extension separately — pick the date and the number of hours. They are summed automatically into the Approved extension hours box.</div>
+      <div class="fr">
+        <div class="fg"><label class="fl" for="extDate">Date *</label><input type="date" id="extDate"/></div>
+        <div class="fg"><label class="fl" for="extHours">Hours *</label><input type="number" id="extHours" min="0.5" max="24" step="0.5" inputmode="decimal" placeholder="e.g. 2"/></div>
+      </div>
+      <button class="btn-teal" type="button" onclick="addExtension()">＋ Add extension</button>
+      <div class="ext-list" id="extList"></div>
+    </div>
+    <div class="mft"><button class="btn-green" type="button" onclick="closeExtModal()">Done</button></div>
+  </div>
+</div>
+
+<div id="statusBox"></div>
+
+<script src="config.js"></script>
+<script src="js/version-check.js"></script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where }
+    from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+  const app = initializeApp({
+    apiKey:"AIzaSyDA9hjUxU_DlArK6UIOdfS0PavTgNsUBbw",
+    authDomain:"bcotrota.firebaseapp.com", projectId:"bcotrota",
+    storageBucket:"bcotrota.firebasestorage.app",
+    messagingSenderId:"659421824894",
+    appId:"1:659421824894:web:f0546879df8808491ad52f"
+  });
+  const db = getFirestore(app);
+
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const _key  = () => (window.BCOT_APP_KEY || '').trim();
+  const subColl = () => collection(db, 'bcot_overtime_secure', _key(), 'ot_submissions');
+  const subRef  = id => doc(db, 'bcot_overtime_secure', _key(), 'ot_submissions', id);
+  const docIdFor = (badge, y, m) => `${badge}_${y}-${String(m).padStart(2,'0')}`;
+
+  let _sess = null, _badge = '', _staff = null, _hist = [];
+  let _ext = [];   // [{ date:'YYYY-MM-DD', hours:Number }]
+
+  function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function num(id){ const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) ? v : 0; }
+  function fmt(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1); }
+
+  function ss(msg, ok = true){
+    const el = document.getElementById('statusBox');
+    el.textContent = msg;
+    el.style.cssText = `display:block;background:${ok ? '#166534' : '#dc2626'};color:#fff;`;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.style.display = 'none', ok ? 3200 : 5000);
+  }
+
+  // Default period: during the first 5 days of a month staff are reporting the month
+  // that just ended; after that, the current month.
+  function defaultPeriod(now = new Date()){
+    let m = now.getMonth() + 1, y = now.getFullYear();
+    if (now.getDate() <= 5){ m -= 1; if (m < 1){ m = 12; y -= 1; } }
+    return { month: m, year: y };
+  }
+
+  // ── Approved extension hours (modal) ────────────────────────────────────
+  const extSum = () => _ext.reduce((s, e) => s + (Number(e.hours) || 0), 0);
+  const fmtDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday:'short', day:'2-digit', month:'short', year:'numeric' });
+
+  function renderExt(){
+    _ext.sort((a, b) => a.date.localeCompare(b.date));
+    document.getElementById('extTotal').value = extSum();
+    document.getElementById('cExt').textContent = _ext.length
+      ? `${_ext.length} extension${_ext.length === 1 ? '' : 's'} = ${fmt(extSum())} hrs` : 'No extensions added';
+    const list = document.getElementById('extList');
+    list.innerHTML = _ext.length
+      ? _ext.map((e, i) => `<div class="ext-item"><span>${esc(fmtDate(e.date))} — <b>${fmt(Number(e.hours))} hrs</b></span>
+          <button type="button" onclick="removeExtension(${i})">Remove</button></div>`).join('')
+        + `<div class="ext-total"><span>Total</span><span>${fmt(extSum())} hrs</span></div>`
+      : '<div class="ext-item" style="color:#94a3b8;">No extensions added yet.</div>';
+    updateShiftSums();
+  }
+
+  window.openExtModal = function(){
+    const m = Number(document.getElementById('monthSel').value), y = Number(document.getElementById('yearSel').value);
+    const first = `${y}-${String(m).padStart(2,'0')}-01`;
+    const last  = `${y}-${String(m).padStart(2,'0')}-${String(new Date(y, m, 0).getDate()).padStart(2,'0')}`;
+    const d = document.getElementById('extDate');
+    d.min = first; d.max = last; d.value = '';
+    document.getElementById('extHours').value = '';
+    document.getElementById('mExt').classList.add('show');
+    renderExt();
+    setTimeout(() => d.focus(), 100);
+  };
+  window.closeExtModal = function(){ document.getElementById('mExt').classList.remove('show'); };
+
+  window.addExtension = function(){
+    const date = document.getElementById('extDate').value;
+    const hours = parseFloat(document.getElementById('extHours').value);
+    const m = Number(document.getElementById('monthSel').value), y = Number(document.getElementById('yearSel').value);
+    if (!date){ ss('Choose the extension date.', false); return; }
+    if (date.slice(0, 7) !== `${y}-${String(m).padStart(2,'0')}`){ ss(`The date must fall within ${MONTHS[m-1]} ${y}.`, false); return; }
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 24){ ss('Enter the extension hours (more than 0, up to 24).', false); return; }
+    _ext.push({ date, hours });
+    document.getElementById('extDate').value = '';
+    document.getElementById('extHours').value = '';
+    renderExt();
+    document.getElementById('extDate').focus();
+  };
+  window.removeExtension = function(i){ _ext.splice(i, 1); renderExt(); };
+
+  // ── Live shift totals ──────────────────────────────────────────────────
+  function updateShiftSums(){
+    const n12 = num('n12'), n9 = num('n9'), n8 = num('n8');
+    document.getElementById('c12').textContent = `= ${fmt(n12 * 12)} hrs`;
+    document.getElementById('c9').textContent  = `= ${fmt(n9 * 9)} hrs`;
+    document.getElementById('c8').textContent  = `= ${fmt(n8 * 8)} hrs`;
+    const sum = n12 * 12 + n9 * 9 + n8 * 8 + extSum();
+    const total = num('totalHours');
+    const line = document.getElementById('sumLine');
+    const mismatch = (n12 + n9 + n8 + extSum()) > 0 && total > 0 && Math.abs(sum - total) > 0.01;
+    line.className = 'sum-line' + (mismatch ? ' warn' : '');
+    line.textContent = `Shifts + extensions total: ${fmt(sum)} hrs` +
+      (mismatch ? ` — differs from the total hours entered (${fmt(total)}). Add a remark if this is expected.` : '');
+  }
+
+  function clearForm(){
+    ['totalHours','n12','n9','n8','pendingComp','remarks'].forEach(id => document.getElementById(id).value = '');
+    _ext = [];
+    renderExt();
+  }
+
+  // ── Load an existing submission for the chosen month/year (edit mode) ───
+  async function loadExisting(){
+    const note = document.getElementById('existingNote');
+    note.style.display = 'none';
+    const m = Number(document.getElementById('monthSel').value);
+    const y = Number(document.getElementById('yearSel').value);
+    const rec = _hist.find(r => r.month === m && r.year === y);
+    if (!rec){ clearForm(); document.getElementById('submitBtn').textContent = '✓ Submit Overtime'; return; }
+    document.getElementById('totalHours').value  = rec.totalHours ?? '';
+    document.getElementById('n12').value         = rec.shifts12 || '';
+    document.getElementById('n9').value          = rec.shifts9 || '';
+    document.getElementById('n8').value          = rec.shifts8 || '';
+    document.getElementById('pendingComp').value = rec.pendingCompHours || '';
+    document.getElementById('remarks').value     = rec.remarks || '';
+    _ext = Array.isArray(rec.extensionEntries) ? rec.extensionEntries.map(e => ({ date: e.date, hours: Number(e.hours) || 0 })) : [];
+    renderExt();
+    note.textContent = `You already submitted ${MONTHS[m-1]} ${y} on ${new Date(rec.updatedAt || rec.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}. Saving will update it.`;
+    note.style.display = 'block';
+    document.getElementById('submitBtn').textContent = '✓ Update Submission';
+  }
+
+  function renderHistory(){
+    const el = document.getElementById('histList');
+    if (!_hist.length){ el.innerHTML = '<div class="empty">No submissions yet.</div>'; return; }
+    const rows = [..._hist].sort((a,b) => (b.year - a.year) || (b.month - a.month));
+    el.innerHTML = `<div class="tbl-wrap"><table>
+      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Pending comp.</th><th>Submitted</th></tr></thead>
+      <tbody>${rows.map(r => `<tr>
+        <td style="white-space:nowrap;font-weight:700;">${MONTHS[r.month-1]} ${r.year}</td>
+        <td>${fmt(Number(r.totalHours)||0)}</td>
+        <td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td><td>${fmt(Number(r.extensionHours)||0)}</td>
+        <td>${fmt(Number(r.pendingCompHours)||0)}</td>
+        <td style="white-space:nowrap;font-size:11px;color:#64748b;">${esc(new Date(r.updatedAt || r.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  window.submitOvertime = async function(){
+    const month = Number(document.getElementById('monthSel').value);
+    const year  = Number(document.getElementById('yearSel').value);
+    const totalHours = parseFloat(document.getElementById('totalHours').value);
+    const shifts12 = Math.floor(num('n12')), shifts9 = Math.floor(num('n9')), shifts8 = Math.floor(num('n8'));
+    const pendingCompHours = num('pendingComp');
+    const remarks = document.getElementById('remarks').value.trim();
+
+    if (!_badge){ ss('Your badge number was not found — contact admin.', false); return; }
+    if (!_key()){ ss('config.js not found — cannot submit.', false); return; }
+    if (!month || !year || year < 2020){ ss('Select a valid month and year.', false); return; }
+    if (!Number.isFinite(totalHours) || totalHours < 0){ ss('Enter the total hours worked during the month.', false); return; }
+    if (shifts12 < 0 || shifts9 < 0 || shifts8 < 0 || pendingCompHours < 0){ ss('Values cannot be negative.', false); return; }
+
+    const id = docIdFor(_badge, year, month);
+    const prev = _hist.find(r => r._id === id);
+    const nowIso = new Date().toISOString();
+    const entry = {
+      badge: _badge,
+      staffName: _staff?.name || _sess.name || '',
+      role: _staff?.role || _sess.position || '',
+      area: _staff?.area || '',
+      month, year,
+      totalHours, shifts12, shifts9, shifts8, pendingCompHours, remarks,
+      extensionEntries: _ext.map(e => ({ date: e.date, hours: Number(e.hours) })),
+      extensionHours: extSum(),
+      submittedAt: prev?.submittedAt || nowIso,
+      updatedAt: nowIso,
+    };
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    try {
+      await setDoc(subRef(id), entry);
+      const i = _hist.findIndex(r => r._id === id);
+      if (i >= 0) _hist[i] = { _id: id, ...entry }; else _hist.push({ _id: id, ...entry });
+      renderHistory();
+      await loadExisting();
+      ss(`${MONTHS[month-1]} ${year} overtime ${prev ? 'updated' : 'submitted'} ✅`);
+    } catch(e){
+      console.error(e);
+      ss('Submit failed: ' + (e?.message || e), false);
+    } finally { btn.disabled = false; }
+  };
+
+  window.goBack = function(){ window.location.href = 'UserHome.html'; };
+
+  async function init(){
+    try {
+      const s = JSON.parse(localStorage.getItem('BCOT_AUTH_SESSION_V1') || '{}');
+      if (!s.ts || Date.now() - s.ts > 43200000){ window.location.href = 'index.html'; return; }
+      _sess = s;
+    } catch { window.location.href = 'index.html'; return; }
+
+    const staffRecs = (() => { try { return JSON.parse(localStorage.getItem('BCOT_STAFF_RECORDS_V2') || '[]') || []; } catch { return []; } })();
+    _badge = String(_sess.badge || '').trim();
+    const sessName = String(_sess.name || '').trim().toLowerCase();
+    _staff = staffRecs.find(r => _badge && String(r.badge || '').trim() === _badge)
+          || staffRecs.find(r => String(r.name || '').trim().toLowerCase() === sessName) || null;
+    if (!_badge && _staff) _badge = String(_staff.badge || '').trim();
+
+    const dispName = [_sess.nameTitle, _sess.name].filter(Boolean).join(' ') || _sess.name || 'User';
+    document.getElementById('topbarName').textContent = dispName + (_badge ? '  ·  ' + _badge : '');
+    document.getElementById('topbarSub').textContent = [_sess.position, 'KAMC-WR'].filter(Boolean).join(' · ') || 'KAMC-WR · Pharmaceutical Care';
+
+    const def = defaultPeriod();
+    document.getElementById('monthSel').value = String(def.month);
+    document.getElementById('yearSel').value  = String(def.year);
+
+    renderExt();
+    ['n12','n9','n8','totalHours'].forEach(id => document.getElementById(id).addEventListener('input', updateShiftSums));
+    document.getElementById('monthSel').addEventListener('change', loadExisting);
+    document.getElementById('yearSel').addEventListener('change', loadExisting);
+
+    try {
+      if (_key() && _badge){
+        const snap = await getDocs(query(subColl(), where('badge', '==', _badge)));
+        snap.forEach(d => _hist.push({ _id: d.id, ...d.data() }));
+      }
+    } catch(e){ console.error(e); ss('Could not load your previous submissions.', false); }
+
+    renderHistory();
+    await loadExisting();
+    document.getElementById('authOv').style.display = 'none';
+    document.getElementById('main').style.display = '';
+  }
+  init();
+</script>
+</body>
+</html>

@@ -68,6 +68,8 @@
     .action-earn{border-color:#86efac;} .action-earn:hover{border-color:var(--green);background:#f0fdf4;}
     .action-use{border-color:#93c5fd;} .action-use:hover{border-color:var(--navy);background:#eff6ff;}
     .action-vac{border-color:#fcd34d;} .action-vac:hover{border-color:var(--amber);background:#fffbeb;}
+    .action-ot{border-color:#99f6e4;} .action-ot:hover{border-color:var(--teal);background:#f0fdfa;}
+    .action-ot .action-icon{color:var(--teal);}
     .action-duty{border-color:#c4b5fd;} .action-duty:hover{border-color:var(--purple);background:#f5f3ff;}
     .action-icon{font-size:26px;margin-bottom:8px;}
     .action-earn .action-icon{color:var(--green);}
@@ -208,6 +210,10 @@
       <path d="M9 3h6a1 1 0 0 1 1 1v1H8V4a1 1 0 0 1 1-1Z"/>
       <path d="M7 14h3l2-4 2 8 2-4h1"/>
     </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3 2"/>
+    </symbol>
     <symbol id="i-close" viewBox="0 0 24 24">
       <path d="M6 6l12 12"/>
       <path d="M18 6L6 18"/>
@@ -283,6 +289,11 @@
           <div class="action-icon"><svg class="icon"><use href="#i-umbrella"/></svg></div>
           <div class="action-label">Vacation Plan</div>
           <div class="action-desc">Submit a vacation or leave request for review by your charge person</div>
+        </div>
+        <div class="action-card action-ot" onclick="window.location.href='OvertimeSubmission.html'">
+          <div class="action-icon"><svg class="icon"><use href="#i-clock"/></svg></div>
+          <div class="action-label">Submit Overtime</div>
+          <div class="action-desc">Record the overtime hours and shifts you worked for a month</div>
         </div>
         <div class="action-card action-duty" onclick="openDutyModal()">
           <div class="action-icon"><svg class="icon"><use href="#i-duty"/></svg></div>
