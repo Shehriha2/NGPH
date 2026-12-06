@@ -73,6 +73,17 @@
     .fb-cell b{display:block;font-size:20px;color:var(--navy);} .fb-cell span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;}
     .fb-note{margin-top:8px;font-size:12px;color:#334155;}
     .carry-note{display:none;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:14px;}
+    .status-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:#f8fafc;font-size:12px;}
+    .chip{display:inline-block;padding:3px 11px;border-radius:12px;font-size:11px;font-weight:800;border:1px solid transparent;white-space:nowrap;}
+    .chip.ok{background:#dcfce7;color:#166534;border-color:#86efac;} .chip.wait{background:#fef3c7;color:#92400e;border-color:#fcd34d;} .chip.none{background:#f1f5f9;color:#475569;border-color:#cbd5e1;}
+    .chatbox{display:none;margin-top:14px;}
+    .chat-thread{max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:10px;background:#f8fafc;display:flex;flex-direction:column;gap:8px;}
+    .msg{max-width:82%;padding:7px 11px;border-radius:12px;font-size:12px;line-height:1.5;word-wrap:break-word;white-space:pre-wrap;}
+    .msg small{display:block;font-size:10px;opacity:.7;margin-top:3px;}
+    .msg.admin{align-self:flex-start;background:#dbeafe;color:#1e3a8a;border-bottom-left-radius:3px;}
+    .msg.staff{align-self:flex-end;background:#ccfbf1;color:#115e59;border-bottom-right-radius:3px;}
+    .chat-send{display:flex;gap:8px;margin-top:8px;} .chat-send textarea{flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:Arial,sans-serif;resize:none;outline:none;}
+    .chat-send button{align-self:stretch;}
     .tbl-wrap{overflow-x:auto;}
     table{width:100%;border-collapse:collapse;font-size:12px;}
     th{background:#f1f5f9;text-align:left;padding:6px 8px;font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.3px;}
@@ -118,6 +129,7 @@
       <div class="info-box">
         Record the overtime you worked for a month. Submitting again for the same month updates your earlier submission.
       </div>
+      <div class="status-bar" id="statusBar"></div>
       <div class="existing" id="existingNote"></div>
       <div class="carry-note" id="carryNote"></div>
       <div class="feedback" id="feedback"></div>
@@ -189,6 +201,15 @@
       <button class="btn-green" id="submitBtn" onclick="submitOvertime()">✓ Submit Overtime</button>
     </div>
 
+    <div class="card chatbox" id="chatCard">
+      <div class="card-title" id="chatTitle">Messages</div>
+      <div class="chat-thread" id="chatThread"></div>
+      <div class="chat-send">
+        <textarea id="chatInput" rows="2" placeholder="Write a message to the administrator…"></textarea>
+        <button class="btn-green" onclick="sendChat()">Send</button>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-title">My Previous Submissions</div>
       <div id="histList"><span class="empty">Loading…</span></div>
@@ -219,7 +240,7 @@
 <script src="js/version-check.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where }
+  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, arrayUnion }
     from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const app = initializeApp({
@@ -347,6 +368,53 @@
     }
   }
 
+  const fmtDT = iso => new Date(iso).toLocaleString('en-GB', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' });
+  const statusOf = rec => !rec ? 'none' : (rec.review ? 'ok' : 'wait');
+
+  function renderStatusBar(m, y, rec){
+    const bar = document.getElementById('statusBar');
+    const st = statusOf(rec);
+    const chip = st === 'ok' ? '<span class="chip ok">✓ Reviewed by administrator</span>'
+               : st === 'wait' ? '<span class="chip wait">⏳ Submitted — awaiting review</span>'
+               : '<span class="chip none">Not submitted yet</span>';
+    const extra = rec ? `<span style="color:#64748b;">Submitted ${esc(fmtDT(rec.submittedAt))}${rec.review ? ' · Reviewed ' + esc(fmtDT(rec.review.reviewedAt)) : ''}</span>` : '';
+    bar.innerHTML = `<b>${MONTHS[m-1]} ${y}</b> ${chip} ${extra}`;
+    bar.style.display = 'flex';
+  }
+
+  function renderChat(rec){
+    const card = document.getElementById('chatCard');
+    if (!rec){ card.style.display = 'none'; return; }
+    card.style.display = 'block';
+    document.getElementById('chatTitle').textContent = `Messages — ${MONTHS[rec.month-1]} ${rec.year}`;
+    const th = document.getElementById('chatThread');
+    const msgs = Array.isArray(rec.messages) ? rec.messages : [];
+    th.innerHTML = msgs.length ? msgs.map(x => `<div class="msg ${x.from === 'admin' ? 'admin' : 'staff'}">${esc(x.text)}<small>${x.from === 'admin' ? 'Administrator' : 'You'} · ${esc(fmtDT(x.at))}</small></div>`).join('')
+      : '<div style="color:#94a3b8;font-size:12px;text-align:center;">No messages yet. The administrator can write to you here.</div>';
+    th.scrollTop = th.scrollHeight;
+    // Opening the thread marks the administrator's messages as read
+    if (rec.unreadStaff){
+      rec.unreadStaff = false;
+      setDoc(subRef(rec._id), { unreadStaff: false }, { merge: true }).catch(() => {});
+    }
+  }
+
+  window.sendChat = async function(){
+    const m = Number(document.getElementById('monthSel').value), y = Number(document.getElementById('yearSel').value);
+    const rec = _hist.find(r => r.month === m && r.year === y);
+    const inp = document.getElementById('chatInput');
+    const text = inp.value.trim();
+    if (!rec){ ss('Submit your overtime for this month first.', false); return; }
+    if (!text) return;
+    const msg = { from: 'staff', name: _staff?.name || _sess.name || '', text, at: new Date().toISOString() };
+    try {
+      await setDoc(subRef(rec._id), { messages: arrayUnion(msg), unreadAdmin: true }, { merge: true });
+      rec.messages = [...(rec.messages || []), msg];
+      inp.value = '';
+      renderChat(rec); renderHistory();
+    } catch(e){ console.error(e); ss('Could not send: ' + (e?.message || e), false); }
+  };
+
   function renderFeedback(m, y, rec){
     const fb = document.getElementById('feedback');
     const cn = document.getElementById('carryNote');
@@ -385,7 +453,9 @@
     const m = Number(document.getElementById('monthSel').value);
     const y = Number(document.getElementById('yearSel').value);
     const rec = _hist.find(r => r.month === m && r.year === y);
+    renderStatusBar(m, y, rec);
     renderFeedback(m, y, rec);
+    renderChat(rec);
     if (!rec){ clearForm(); document.getElementById('submitBtn').textContent = '✓ Submit Overtime'; return; }
     document.getElementById('n12').value         = rec.shifts12 || '';
     document.getElementById('n9').value          = rec.shifts9 || '';
@@ -403,13 +473,14 @@
     if (!_hist.length){ el.innerHTML = '<div class="empty">No submissions yet.</div>'; return; }
     const rows = [..._hist].sort((a,b) => (b.year - a.year) || (b.month - a.month));
     el.innerHTML = `<div class="tbl-wrap"><table>
-      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Target</th><th>Regular OT</th><th>Other comp.</th><th>Pending balance</th><th>Submitted</th></tr></thead>
+      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Target</th><th>Regular OT</th><th>Other comp.</th><th>Pending balance</th><th>Status</th><th>Submitted</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
         <td style="white-space:nowrap;font-weight:700;">${MONTHS[r.month-1]} ${r.year}</td>
         <td>${fmt(Number(r.totalHours)||0)}</td>
         <td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td><td>${fmt(Number(r.extensionHours)||0)}</td>
         ${r.review ? `<td>${fmt(Number(r.review.target)||0)}</td><td><b>${fmt(Number(r.review.regularOtHours)||0)}</b></td><td><b>${fmt(Number(r.review.otherCompHours)||0)}</b></td><td><b>${fmt(Number(r.review.closingPending)||0)}</b></td>`
-                   : '<td colspan="4" style="color:#94a3b8;font-size:11px;">Awaiting review</td>'}
+                   : '<td colspan="4" style="color:#94a3b8;font-size:11px;">—</td>'}
+        <td>${r.review ? '<span class="chip ok">Reviewed</span>' : '<span class="chip wait">Awaiting review</span>'}${r.unreadStaff ? ' <span title="New message from the administrator" style="cursor:help;">💬</span>' : ''}</td>
         <td style="white-space:nowrap;font-size:11px;color:#64748b;">${esc(new Date(r.updatedAt || r.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}</td>
       </tr>`).join('')}</tbody></table></div>`;
   }
@@ -455,7 +526,7 @@
         _bal = b; renderPendingField();
       }
       const i = _hist.findIndex(r => r._id === id);
-      if (i >= 0) _hist[i] = { _id: id, ...entry }; else _hist.push({ _id: id, ...entry });
+      if (i >= 0) _hist[i] = { ..._hist[i], ...entry }; else _hist.push({ _id: id, ...entry });
       renderHistory();
       await loadExisting();
       ss(`${MONTHS[month-1]} ${year} overtime ${prev ? 'updated' : 'submitted'} ✅`);
