@@ -46,7 +46,22 @@
     .shift-box{border:1px solid var(--border);border-radius:10px;padding:12px;background:#f8fafc;}
     .shift-title{font-size:12px;font-weight:800;color:var(--navy);margin-bottom:8px;}
     .shift-box .calc{font-size:11px;color:var(--muted);margin-top:5px;}
-    .details-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+    .details-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;}
+    .btn-outline{background:#fff;color:#334155;border:1px solid var(--border);} .btn-outline:hover{background:#f8fafc;border-color:#cbd5e1;}
+    .btn-teal{background:var(--teal);color:#fff;} .btn-teal:hover{background:#0b5c56;}
+    .shift-box input[readonly]{background:#eef2f7;color:#0f172a;font-weight:700;}
+    .shift-box .btn-outline{width:100%;margin-top:8px;font-size:11px;padding:7px 8px;}
+    .mbd{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:8000;}
+    .mbd.show{display:flex;}
+    .mbox{background:#fff;border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.25);width:min(440px,96%);max-height:90vh;overflow-y:auto;}
+    .mhd{padding:13px 18px;border-radius:14px 14px 0 0;display:flex;align-items:center;justify-content:space-between;color:#fff;background:linear-gradient(135deg,var(--navy),var(--teal));font-weight:800;font-size:14px;}
+    .mhd button{background:transparent;color:#fff;font-size:20px;padding:0 4px;}
+    .mbody{padding:16px 18px;} .mft{padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;}
+    .ext-list{margin-top:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+    .ext-item{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-top:1px solid var(--border);font-size:12px;}
+    .ext-item:first-child{border-top:none;}
+    .ext-item button{background:#fef2f2;color:var(--red);padding:3px 9px;font-size:11px;}
+    .ext-total{padding:7px 10px;background:#f1f5f9;font-weight:800;font-size:12px;display:flex;justify-content:space-between;}
     .sum-line{margin-top:12px;font-size:12px;padding:8px 12px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;}
     .sum-line.warn{background:#fffbeb;border-color:#fde68a;color:#92400e;}
 
@@ -59,7 +74,7 @@
     #statusBox{position:fixed;top:14px;right:14px;padding:10px 16px;border-radius:8px;color:#fff;display:none;z-index:9998;font-size:12px;font-weight:700;max-width:90vw;}
 
     @media(max-width:560px){
-      .fr,.details-grid{display:block;} .details-grid .shift-box{margin-bottom:10px;}
+      .fr{display:block;} .details-grid{grid-template-columns:1fr 1fr;}
       .fg input,.fg textarea,.fg select{font-size:16px;}
     }
   </style>
@@ -139,6 +154,13 @@
           <input type="number" id="n8" min="0" max="31" step="1" inputmode="numeric" placeholder="0"/>
           <div class="calc" id="c8">= 0 hrs</div>
         </div>
+        <div class="shift-box">
+          <div class="shift-title">Approved extension hours</div>
+          <label class="fl" for="extTotal">Total (auto-summed)</label>
+          <input type="number" id="extTotal" readonly value="0"/>
+          <button type="button" class="btn-outline" onclick="openExtModal()">＋ Add / view extensions</button>
+          <div class="calc" id="cExt">No extensions added</div>
+        </div>
       </div>
       <div class="sum-line" id="sumLine">Shifts total: 0 hrs</div>
 
@@ -159,6 +181,23 @@
       <div class="card-title">My Previous Submissions</div>
       <div id="histList"><span class="empty">Loading…</span></div>
     </div>
+  </div>
+</div>
+
+<!-- Extension hours modal -->
+<div id="mExt" class="mbd">
+  <div class="mbox">
+    <div class="mhd"><span>Approved Extension Hours</span><button onclick="closeExtModal()">✕</button></div>
+    <div class="mbody">
+      <div class="info-box" style="margin-bottom:12px;">Add each extension separately — pick the date and the number of hours. They are summed automatically into the Approved extension hours box.</div>
+      <div class="fr">
+        <div class="fg"><label class="fl" for="extDate">Date *</label><input type="date" id="extDate"/></div>
+        <div class="fg"><label class="fl" for="extHours">Hours *</label><input type="number" id="extHours" min="0.5" max="24" step="0.5" inputmode="decimal" placeholder="e.g. 2"/></div>
+      </div>
+      <button class="btn-teal" type="button" onclick="addExtension()">＋ Add extension</button>
+      <div class="ext-list" id="extList"></div>
+    </div>
+    <div class="mft"><button class="btn-green" type="button" onclick="closeExtModal()">Done</button></div>
   </div>
 </div>
 
@@ -187,6 +226,7 @@
   const docIdFor = (badge, y, m) => `${badge}_${y}-${String(m).padStart(2,'0')}`;
 
   let _sess = null, _badge = '', _staff = null, _hist = [];
+  let _ext = [];   // [{ date:'YYYY-MM-DD', hours:Number }]
 
   function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
   function num(id){ const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) ? v : 0; }
@@ -208,24 +248,71 @@
     return { month: m, year: y };
   }
 
+  // ── Approved extension hours (modal) ────────────────────────────────────
+  const extSum = () => _ext.reduce((s, e) => s + (Number(e.hours) || 0), 0);
+  const fmtDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday:'short', day:'2-digit', month:'short', year:'numeric' });
+
+  function renderExt(){
+    _ext.sort((a, b) => a.date.localeCompare(b.date));
+    document.getElementById('extTotal').value = extSum();
+    document.getElementById('cExt').textContent = _ext.length
+      ? `${_ext.length} extension${_ext.length === 1 ? '' : 's'} = ${fmt(extSum())} hrs` : 'No extensions added';
+    const list = document.getElementById('extList');
+    list.innerHTML = _ext.length
+      ? _ext.map((e, i) => `<div class="ext-item"><span>${esc(fmtDate(e.date))} — <b>${fmt(Number(e.hours))} hrs</b></span>
+          <button type="button" onclick="removeExtension(${i})">Remove</button></div>`).join('')
+        + `<div class="ext-total"><span>Total</span><span>${fmt(extSum())} hrs</span></div>`
+      : '<div class="ext-item" style="color:#94a3b8;">No extensions added yet.</div>';
+    updateShiftSums();
+  }
+
+  window.openExtModal = function(){
+    const m = Number(document.getElementById('monthSel').value), y = Number(document.getElementById('yearSel').value);
+    const first = `${y}-${String(m).padStart(2,'0')}-01`;
+    const last  = `${y}-${String(m).padStart(2,'0')}-${String(new Date(y, m, 0).getDate()).padStart(2,'0')}`;
+    const d = document.getElementById('extDate');
+    d.min = first; d.max = last; d.value = '';
+    document.getElementById('extHours').value = '';
+    document.getElementById('mExt').classList.add('show');
+    renderExt();
+    setTimeout(() => d.focus(), 100);
+  };
+  window.closeExtModal = function(){ document.getElementById('mExt').classList.remove('show'); };
+
+  window.addExtension = function(){
+    const date = document.getElementById('extDate').value;
+    const hours = parseFloat(document.getElementById('extHours').value);
+    const m = Number(document.getElementById('monthSel').value), y = Number(document.getElementById('yearSel').value);
+    if (!date){ ss('Choose the extension date.', false); return; }
+    if (date.slice(0, 7) !== `${y}-${String(m).padStart(2,'0')}`){ ss(`The date must fall within ${MONTHS[m-1]} ${y}.`, false); return; }
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 24){ ss('Enter the extension hours (more than 0, up to 24).', false); return; }
+    _ext.push({ date, hours });
+    document.getElementById('extDate').value = '';
+    document.getElementById('extHours').value = '';
+    renderExt();
+    document.getElementById('extDate').focus();
+  };
+  window.removeExtension = function(i){ _ext.splice(i, 1); renderExt(); };
+
   // ── Live shift totals ──────────────────────────────────────────────────
   function updateShiftSums(){
     const n12 = num('n12'), n9 = num('n9'), n8 = num('n8');
     document.getElementById('c12').textContent = `= ${fmt(n12 * 12)} hrs`;
     document.getElementById('c9').textContent  = `= ${fmt(n9 * 9)} hrs`;
     document.getElementById('c8').textContent  = `= ${fmt(n8 * 8)} hrs`;
-    const sum = n12 * 12 + n9 * 9 + n8 * 8;
+    const sum = n12 * 12 + n9 * 9 + n8 * 8 + extSum();
     const total = num('totalHours');
     const line = document.getElementById('sumLine');
-    const mismatch = (n12 + n9 + n8) > 0 && total > 0 && Math.abs(sum - total) > 0.01;
+    const mismatch = (n12 + n9 + n8 + extSum()) > 0 && total > 0 && Math.abs(sum - total) > 0.01;
     line.className = 'sum-line' + (mismatch ? ' warn' : '');
-    line.textContent = `Shifts total: ${fmt(sum)} hrs` +
+    line.textContent = `Shifts + extensions total: ${fmt(sum)} hrs` +
       (mismatch ? ` — differs from the total hours entered (${fmt(total)}). Add a remark if this is expected.` : '');
   }
 
   function clearForm(){
     ['totalHours','n12','n9','n8','pendingComp','remarks'].forEach(id => document.getElementById(id).value = '');
-    updateShiftSums();
+    _ext = [];
+    renderExt();
   }
 
   // ── Load an existing submission for the chosen month/year (edit mode) ───
@@ -242,7 +329,8 @@
     document.getElementById('n8').value          = rec.shifts8 || '';
     document.getElementById('pendingComp').value = rec.pendingCompHours || '';
     document.getElementById('remarks').value     = rec.remarks || '';
-    updateShiftSums();
+    _ext = Array.isArray(rec.extensionEntries) ? rec.extensionEntries.map(e => ({ date: e.date, hours: Number(e.hours) || 0 })) : [];
+    renderExt();
     note.textContent = `You already submitted ${MONTHS[m-1]} ${y} on ${new Date(rec.updatedAt || rec.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}. Saving will update it.`;
     note.style.display = 'block';
     document.getElementById('submitBtn').textContent = '✓ Update Submission';
@@ -253,11 +341,11 @@
     if (!_hist.length){ el.innerHTML = '<div class="empty">No submissions yet.</div>'; return; }
     const rows = [..._hist].sort((a,b) => (b.year - a.year) || (b.month - a.month));
     el.innerHTML = `<div class="tbl-wrap"><table>
-      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Pending comp.</th><th>Submitted</th></tr></thead>
+      <thead><tr><th>Period</th><th>Total hrs</th><th>12h</th><th>9h</th><th>8h</th><th>Approved ext.</th><th>Pending comp.</th><th>Submitted</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
         <td style="white-space:nowrap;font-weight:700;">${MONTHS[r.month-1]} ${r.year}</td>
         <td>${fmt(Number(r.totalHours)||0)}</td>
-        <td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td>
+        <td>${r.shifts12 || 0}</td><td>${r.shifts9 || 0}</td><td>${r.shifts8 || 0}</td><td>${fmt(Number(r.extensionHours)||0)}</td>
         <td>${fmt(Number(r.pendingCompHours)||0)}</td>
         <td style="white-space:nowrap;font-size:11px;color:#64748b;">${esc(new Date(r.updatedAt || r.submittedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}</td>
       </tr>`).join('')}</tbody></table></div>`;
@@ -287,6 +375,8 @@
       area: _staff?.area || '',
       month, year,
       totalHours, shifts12, shifts9, shifts8, pendingCompHours, remarks,
+      extensionEntries: _ext.map(e => ({ date: e.date, hours: Number(e.hours) })),
+      extensionHours: extSum(),
       submittedAt: prev?.submittedAt || nowIso,
       updatedAt: nowIso,
     };
@@ -329,6 +419,7 @@
     document.getElementById('monthSel').value = String(def.month);
     document.getElementById('yearSel').value  = String(def.year);
 
+    renderExt();
     ['n12','n9','n8','totalHours'].forEach(id => document.getElementById(id).addEventListener('input', updateShiftSums));
     document.getElementById('monthSel').addEventListener('change', loadExisting);
     document.getElementById('yearSel').addEventListener('change', loadExisting);
