@@ -74,8 +74,9 @@
   </div>
 
   <p class="hint no-print">
-    For each submission set the hours <b>approved as Regular overtime</b>, the hours given as <b>Compensation</b>, and the hours still <b>Pending</b>
-    (these three normally add up to the staff member's total hours). Then enter how many of the pending hours you <b>approve</b> — approved pending hours are
+    <b>Total hrs</b> = the staff member's 12h / 9h / 8h shifts + approved extensions (pending hours are <b>not</b> part of it). Split the total into hours
+    <b>approved as Regular overtime</b> and hours given as <b>Compensation</b> (these two should add up to the total). The <b>Pending</b> hours are separate —
+    enter how many of them you <b>approve</b>; approved pending hours are
     recorded and appear in the <b>Carried from previous month</b> column next month. Staff see these numbers on their own Submit Overtime page after you save.
   </p>
 
@@ -152,9 +153,8 @@
   function reviewState(rec){
     const r = rec.review;
     if (r) return { regular: n(r.regularOtHours), comp: n(r.compHours), pending: n(r.pendingHours), approved: n(r.approvedPendingHours), note: r.note || '', reviewed: true };
-    // Suggested starting values: everything regular except what the staff member flagged as pending
-    const pend = Math.min(n(rec.pendingCompHours), n(rec.totalHours));
-    return { regular: Math.max(0, n(rec.totalHours) - pend), comp: 0, pending: pend, approved: 0, note: '', reviewed: false };
+    // Suggested starting values: total hours as Regular OT; pending hours (separate from the total) as reported by the staff member
+    return { regular: n(rec.totalHours), comp: 0, pending: n(rec.pendingCompHours), approved: 0, note: '', reviewed: false };
   }
 
   async function loadAll(){
@@ -179,7 +179,7 @@
 
   function rowHtml(r, i){
     const s = r._s, total = n(r.totalHours);
-    const sum = s.regular + s.comp + s.pending;
+    const sum = s.regular + s.comp;   // pending hours are separate from the total
     const mismatch = Math.abs(sum - total) > 0.01;
     const badApproved = s.approved > s.pending + 0.001;
     const cin = carriedIn(r);
@@ -196,7 +196,7 @@
       <td><input class="num ${badApproved ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="approved" value="${s.approved}"/><br>
           <button class="mini no-print" data-act="approveAll" type="button">Approve all</button></td>
       <td><input class="note" type="text" data-f="note" value="${esc(s.note)}" placeholder="Optional"/></td>
-      <td class="st">${r._dirty ? 'Unsaved' : s.reviewed ? '✓ Reviewed' : 'Not reviewed'}${mismatch ? `<div style="color:#b91c1c;font-size:10px;">R+C+P = ${fmt(sum)} ≠ ${fmt(total)}</div>` : ''}</td>
+      <td class="st">${r._dirty ? 'Unsaved' : s.reviewed ? '✓ Reviewed' : 'Not reviewed'}${mismatch ? `<div style="color:#b91c1c;font-size:10px;">Regular + Comp. = ${fmt(sum)} ≠ ${fmt(total)}</div>` : ''}</td>
       <td class="no-print"><button data-act="save" type="button" ${r._dirty ? '' : 'disabled'}>Save</button></td>
     </tr>`;
   }
