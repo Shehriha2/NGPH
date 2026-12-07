@@ -440,9 +440,10 @@
         <div class="fb-cell"><b>${fmt(Number(r.target)||0)}</b><span>Monthly target</span></div>
         <div class="fb-cell"><b>${fmt(Number(r.regularOtHours)||0)}</b><span>Regular overtime hrs</span></div>
         <div class="fb-cell"><b>${fmt(Number(r.otherCompHours)||0)}</b><span>Other compensation hrs</span></div>
+        ${Number(r.leaveDays) > 0 ? `<div class="fb-cell"><b>${fmt(Number(r.leaveDays))}</b><span>Leave days (from pending)</span></div>` : ''}
         <div class="fb-cell"><b>${fmt(Number(r.closingPending)||0)}</b><span>Pending hrs (balance)</span></div>
       </div>
-      <div class="fb-note" style="font-size:11px;color:#64748b;">Pending: previous ${fmt(Number(r.openingPending)||0)} + remaining overtime ${fmt(Number(r.remainingHours)||0)} − other compensation ${fmt(Number(r.otherCompHours)||0)} = ${fmt(Number(r.closingPending)||0)}${r.pendingAccepted ? ' &nbsp;·&nbsp; <b>Accepted by administrator</b>' : ''}</div>
+      <div class="fb-note" style="font-size:11px;color:#64748b;">Pending: previous ${fmt(Number(r.openingPending)||0)} + remaining overtime ${fmt(Number(r.remainingHours)||0)} − other compensation ${fmt(Number(r.otherCompHours)||0)}${Number(r.leaveHours) > 0 ? ' − leave ' + fmt(Number(r.leaveHours)) + ' hrs' : ''} = ${fmt(Number(r.closingPending)||0)}${r.pendingAccepted ? ' &nbsp;·&nbsp; <b>Accepted by administrator</b>' : ''}</div>
       ${r.note ? `<div class="fb-note"><b>Note:</b> ${esc(r.note)}</div>` : ''}
       <div class="fb-note" style="color:#94a3b8;font-size:11px;">Reviewed ${esc(new Date(r.reviewedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}${r.reviewedBy ? ' by ' + esc(r.reviewedBy) : ''}</div>`;
   }
@@ -523,6 +524,9 @@
         const b = { badge: _badge, staffName: entry.staffName, openingBalance: pendingCompHours, openingBy: 'staff',
                     balance: pendingCompHours, balanceAsOf: '', createdAt: nowIso };
         await setDoc(balRef(_badge), b, { merge: true });
+        await setDoc(doc(db, 'bcot_overtime_secure', _key(), 'ot_pending_ledger', `${_badge}_opening`), {
+          badge: _badge, staffName: entry.staffName, month, year, type: 'opening', hours: pendingCompHours,
+          note: 'Starting pending balance entered by the staff member', by: entry.staffName, at: nowIso });
         _bal = b; renderPendingField();
       }
       const i = _hist.findIndex(r => r._id === id);
