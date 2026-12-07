@@ -140,7 +140,7 @@
       <summary style="cursor:pointer;font-weight:700;color:#1a4f8b;">Service Agreement (tap to read)</summary>
       <ol style="margin:8px 0 0;padding-left:18px;line-height:1.5;">
         <li>This is a <b>non-official</b> website, hosted externally, created only to help facilitate requests, requisitions and documentation.</li>
-        <li>Using this site means I agree to share the necessary information with it, knowing that it is <b>not an official site</b> and that all information will be kept <b>confidential</b>. If I prefer not to share any information, I can still communicate with the responsible people in the department through the official channels, such as email or in person.</li>
+        <li>Using this site means I agree to share the necessary information with it, knowing that it is <b>not an official site</b>. If I prefer not to share any information, I can still communicate with the responsible people in the department through the official channels, such as email or in person.</li>
         <li>The site is used with <b>no responsibility</b> on the Department, the National Guard Health Affairs, or the developer, for any use, error, data loss or consequence arising from it.</li>
         <li>I will use my own username and password and will not share them or use another person's account.</li>
         <li>I will enter accurate duty, overtime and attendance information. Official records remain the reference.</li>
