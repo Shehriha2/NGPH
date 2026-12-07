@@ -136,6 +136,22 @@
       style="width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:8px;
              font-size:13px;box-sizing:border-box;margin-bottom:6px;"
       onkeydown="if(event.key==='Enter') BCOT_AUTH.doLogin();" />
+    <details style="margin:6px 0 8px;font-size:11px;color:#4b5563;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;background:#f9fafb;">
+      <summary style="cursor:pointer;font-weight:700;color:#1a4f8b;">Service Agreement (tap to read)</summary>
+      <ol style="margin:8px 0 0;padding-left:18px;line-height:1.5;">
+        <li>This system is for authorized KAMC-WR Pharmaceutical Care Department staff only.</li>
+        <li>I will use my own username and password and will not share them or use another person's account.</li>
+        <li>I will enter accurate duty, overtime and attendance information. False entries may lead to administrative action.</li>
+        <li>Staff and patient information in this system is confidential and will be used only for official work.</li>
+        <li>My activity may be logged and reviewed by the department administration.</li>
+        <li>I will log out when I finish and will report any suspected misuse immediately.</li>
+      </ol>
+    </details>
+    <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#374151;margin-bottom:6px;cursor:pointer;">
+      <input id="bcot-login-agree" type="checkbox" style="margin-top:2px;width:16px;height:16px;flex-shrink:0;"
+             onchange="var e=document.getElementById('bcot-login-err'); if(this.checked&&e) e.textContent='';" />
+      <span>I have read and agree to the Service Agreement.</span>
+    </label>
     <div id="bcot-login-err"
       style="color:#dc2626;font-size:12px;min-height:18px;margin-bottom:12px;"></div>
     <button onclick="BCOT_AUTH.doLogin();"
@@ -219,11 +235,13 @@
     const errEl = $id('bcot-login-err');
     if (errEl) errEl.textContent = '';
     if (!badge) { if (errEl) errEl.textContent = 'Please enter your username.'; return; }
+    if (!$id('bcot-login-agree')?.checked) { if (errEl) errEl.textContent = 'Please tick the Service Agreement box to continue.'; return; }
     const user = _users.find(u => u.badge === badge);
     if (!user || user.password !== pwd) {
       if (errEl) errEl.textContent = 'Invalid username or password.';
       return;
     }
+    try { localStorage.setItem('BCOT_AGREEMENT_ACCEPTED_V1', JSON.stringify({ badge: user.badge, at: new Date().toISOString() })); } catch(e){}
     _pendingUser = user;
     if ($id('bcot-login-pwd')) $id('bcot-login-pwd').value = '';
     if (user.firstLogin) { showScreen('changepwd'); return; }
