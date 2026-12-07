@@ -139,12 +139,12 @@
     <details style="margin:6px 0 8px;font-size:11px;color:#4b5563;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;background:#f9fafb;">
       <summary style="cursor:pointer;font-weight:700;color:#1a4f8b;">Service Agreement (tap to read)</summary>
       <ol style="margin:8px 0 0;padding-left:18px;line-height:1.5;">
-        <li>This system is for authorized KAMC-WR Pharmaceutical Care Department staff only.</li>
+        <li>This is a <b>non-official</b> website, hosted externally, created only to help facilitate requests, requisitions and documentation.</li>
+        <li>Use of this site means I agree to keep all information in it <b>confidential</b> and to use it only for official work purposes.</li>
+        <li>The site is used with <b>no responsibility</b> on the Department, the National Guard Health Affairs, or the developer, for any use, error, data loss or consequence arising from it.</li>
         <li>I will use my own username and password and will not share them or use another person's account.</li>
-        <li>I will enter accurate duty, overtime and attendance information. False entries may lead to administrative action.</li>
-        <li>Staff and patient information in this system is confidential and will be used only for official work.</li>
-        <li>My activity may be logged and reviewed by the department administration.</li>
-        <li>I will log out when I finish and will report any suspected misuse immediately.</li>
+        <li>I will enter accurate duty, overtime and attendance information. Official records remain the reference.</li>
+        <li>I will log out when I finish and will report any suspected misuse.</li>
       </ol>
     </details>
     <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#374151;margin-bottom:6px;cursor:pointer;">
