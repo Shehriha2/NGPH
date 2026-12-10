@@ -98,9 +98,19 @@
     Tick <b>Accepted</b> to note that you accepted the pending balance — it doesn't change any hours.
   </p>
 
+  <div class="no-print" id="tabBar" style="display:flex;gap:6px;margin:8px 0;">
+    <button type="button" id="tabActive" onclick="setTab('active')">Submissions</button>
+    <button type="button" id="tabDeleted" onclick="setTab('deleted')" style="background:#b91c1c;">🗑 Deleted by administrator (<span id="delCount">0</span>)</button>
+  </div>
+
   <div class="chips" id="chips"></div>
 
-  <div class="table-wrap">
+  <div id="deletedPane" style="display:none;">
+    <p class="hint no-print">Deleted items are kept here, not erased. Restoring a submission returns it as <b>not reviewed</b>; restoring an extension adds its hours back to the total.</p>
+    <div class="table-wrap"><div id="deletedBody"></div></div>
+  </div>
+
+  <div class="table-wrap" id="mainTable">
     <table>
       <thead><tr>
         <th>#</th><th>Badge</th><th>Name</th><th>Area</th>
@@ -135,6 +145,13 @@
   <div class="mbox" style="width:min(720px,96%);">
     <div class="mhd"><span id="histTitle">Pending history</span><button style="color:#fff;" onclick="closeHistory()">✕</button></div>
     <div style="padding:12px 14px;overflow:auto;" id="histBody"></div>
+  </div>
+</div>
+
+<div id="extModal" class="mbd">
+  <div class="mbox" style="width:min(460px,96%);">
+    <div class="mhd"><span id="extTitle">Extensions</span><button style="color:#fff;" onclick="closeExt()">✕</button></div>
+    <div style="padding:12px 14px;" id="extBody"></div>
   </div>
 </div>
 
@@ -176,6 +193,8 @@
   let _bal  = new Map();   // badge -> ot_balances doc
   let _cap  = 75;
   let _hpd  = 8;           // hours deducted per leave day
+  let _deleted = [];       // submissions deleted by the administrator (this month)
+  let _tab = 'active';
 
   const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const n = v => { const x = parseFloat(v); return Number.isFinite(x) ? x : 0; };
@@ -252,8 +271,10 @@
       document.getElementById('capInput').value = _cap;
       document.getElementById('hpdInput').value = _hpd;
       _prevAll = []; _prev = new Map();
-      prv.forEach(d => { const r = { _id: d.id, ...d.data() }; _prevAll.push(r); _prev.set(String(r.badge), r); });
-      _rows = []; cur.forEach(d => { const r = { _id: d.id, ...d.data() }; r._s = reviewState(r); r._dirty = false; _rows.push(r); });
+      prv.forEach(d => { const r = { _id: d.id, ...d.data() }; if (r.deleted) return; _prevAll.push(r); _prev.set(String(r.badge), r); });
+      _rows = []; _deleted = [];
+      cur.forEach(d => { const r = { _id: d.id, ...d.data() }; if (r.deleted){ _deleted.push(r); return; } r._s = reviewState(r); r._dirty = false; _rows.push(r); });
+      _deleted.sort((a, b) => String(a.staffName || '').localeCompare(String(b.staffName || '')));
       _rows.sort((a, b) => String(a.staffName || '').localeCompare(String(b.staffName || '')));
     } catch(e){ console.error(e); body.innerHTML = `<tr><td colspan="20" class="empty">Load failed: ${esc(e?.message || e)}</td></tr>`; return; }
     render();
@@ -268,7 +289,7 @@
       <td class="l" title="${esc(r.remarks ? 'Staff remarks: ' + r.remarks : '')}">${esc(r.staffName)}${r.remarks ? ' <span style="cursor:help;">💬</span>' : ''}</td>
       <td>${esc(r.area)}</td>
       <td>${r.shifts12 || 0} / ${r.shifts9 || 0} / ${r.shifts8 || 0}</td>
-      <td>${fmt(n(r.extensionHours))}${(r.extensionEntries || []).length ? ` <span title="${esc((r.extensionEntries).map(e => e.date + ': ' + e.hours + 'h').join('\n'))}" style="cursor:help;">ⓘ</span>` : ''}</td>
+      <td>${fmt(n(r.extensionHours))}${(r.extensionEntries || []).length ? ` <button class="chatbtn" data-act="ext" type="button" title="${esc((r.extensionEntries).map(e => e.date + ': ' + e.hours + 'h').join('\n'))}" style="background:#7c3aed;">ⓘ ${(r.extensionEntries).length}</button>` : ''}</td>
       <td><b>${fmt(c.total)}</b></td>
       <td><input class="num ${s.target === '' ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="target" value="${esc(s.target)}" placeholder="?"/></td>
       <td>${dash(c.excess)}</td>
@@ -283,7 +304,8 @@
       <td class="st">${r._dirty ? 'Unsaved' : s.reviewed ? '✓ Reviewed' : 'Not reviewed'}${c.err && s.target !== '' ? `<div style="color:#b91c1c;font-size:10px;max-width:130px;">${esc(c.err)}</div>` : ''}</td>
       <td class="no-print"><button class="chatbtn" data-act="chat" type="button" title="Messages with ${esc(r.staffName)}">💬${r.unreadAdmin ? '<span class="dot">new</span>' : (Array.isArray(r.messages) && r.messages.length ? `<span class="dot" style="background:#64748b;">${r.messages.length}</span>` : '')}</button>
         <button class="chatbtn" data-act="history" type="button" title="Pending history of ${esc(r.staffName)}" style="background:#0f766e;">📜</button></td>
-      <td class="no-print"><button data-act="save" type="button" ${r._dirty ? '' : 'disabled'}>Save</button></td>
+      <td class="no-print"><button data-act="save" type="button" ${r._dirty ? '' : 'disabled'}>Save</button>
+        <button data-act="del" type="button" title="Delete this submission (moved to the Deleted tab)" style="background:#b91c1c;">🗑</button></td>
     </tr>`;
   }
 
@@ -303,7 +325,7 @@
     const vis = visibleRows();
     body.innerHTML = vis.length ? vis.map((r, i) => rowHtml(r, i)).join('')
       : `<tr><td colspan="20" class="empty">${_rows.length ? 'No rows match the filter.' : `No overtime submissions for ${MONTHS[curM()-1]} ${curY()}.`}</td></tr>`;
-    renderChips(); renderCarryCard();
+    renderChips(); renderCarryCard(); renderDeleted();
   }
 
   function renderChips(){
@@ -358,7 +380,7 @@
   document.getElementById('tbody').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const r = byId(b.closest('tr[data-id]').dataset.id); if (!r) return;
-    if (b.dataset.act === 'save') saveRow(r); else if (b.dataset.act === 'chat') openChat(r); else if (b.dataset.act === 'history') openHistory(r);
+    if (b.dataset.act === 'save') saveRow(r); else if (b.dataset.act === 'chat') openChat(r); else if (b.dataset.act === 'history') openHistory(r); else if (b.dataset.act === 'del') deleteSubmission(r); else if (b.dataset.act === 'ext') openExt(r);
   });
   ['searchBox','statusFilter'].forEach(id => document.getElementById(id).addEventListener('input', render));
   document.getElementById('monthSel').addEventListener('change', loadAll);
@@ -462,6 +484,115 @@
   };
   document.getElementById('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); window.sendChat(); } });
   document.getElementById('chatModal').addEventListener('click', e => { if (e.target.id === 'chatModal') window.closeChat(); });
+
+  // ── Soft delete (kept in the "Deleted by administrator" tab) ──────────────
+  const who = () => _sess?.name || _sess?.badge || 'admin';
+  const dt = iso => { try { return new Date(iso).toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }); } catch { return ''; } };
+
+  window.setTab = function(t){
+    _tab = t;
+    document.getElementById('deletedPane').style.display = t === 'deleted' ? '' : 'none';
+    document.getElementById('mainTable').style.display = t === 'active' ? '' : 'none';
+    document.getElementById('chips').style.display = t === 'active' ? '' : 'none';
+    document.getElementById('tabActive').style.background = t === 'active' ? '' : '#94a3b8';
+    document.getElementById('tabDeleted').style.opacity = t === 'deleted' ? '1' : '.8';
+  };
+
+  async function deleteSubmission(r){
+    const reason = prompt(`Delete the submission of ${r.staffName} (${MONTHS[r.month-1]} ${r.year})?\nIt will be moved to "Deleted by administrator" and can be restored.\n\nReason (optional):`);
+    if (reason === null) return;
+    try {
+      const rv = r.review || null;
+      // If it was already reviewed, take its effect out of the pending balance and the pending history
+      let reversed = 0;
+      if (rv){
+        reversed = n(rv.closingPending) - n(rv.openingPending);
+        const b = _bal.get(String(r.badge));
+        if (b && Math.abs(reversed) > 0.0001){
+          const upd = { balance: n(b.balance ?? b.openingBalance) - reversed };
+          await setDoc(balRef(r.badge), upd, { merge: true }); Object.assign(b, upd);
+        }
+        for (const sfx of ['add', 'bcot', 'leave', 'adj']) await deleteDoc(ledRef(`${r._id}_${sfx}`)).catch(() => {});
+      }
+      const deleted = { by: who(), at: new Date().toISOString(), reason: reason.trim(), review: rv, reversedPending: reversed };
+      await setDoc(subRef(r._id), { deleted, review: null }, { merge: true });
+      ss('Moved to "Deleted by administrator" ✅');
+      await loadAll();
+    } catch(e){ console.error(e); ss('Delete failed: ' + (e?.message || e), false); }
+  }
+
+  async function restoreSubmission(id){
+    const r = _deleted.find(x => x._id === id); if (!r) return;
+    if (!confirm(`Restore the submission of ${r.staffName}? It will return as not reviewed.`)) return;
+    try {
+      await setDoc(subRef(id), { deleted: null }, { merge: true });
+      ss('Restored ✅'); await loadAll();
+    } catch(e){ ss('Restore failed: ' + (e?.message || e), false); }
+  }
+
+  let _extRow = null;
+  function openExt(r){
+    _extRow = r;
+    document.getElementById('extTitle').textContent = `Extensions — ${r.staffName} (${MONTHS[r.month-1]} ${r.year})`;
+    const list = r.extensionEntries || [];
+    document.getElementById('extBody').innerHTML = list.length ? list.map((e, i) =>
+      `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e5e7eb;"><span style="flex:1;">${esc(e.date)} — <b>${fmt(n(e.hours))} hrs</b></span>
+        <button type="button" style="background:#b91c1c;padding:3px 9px;" onclick="deleteExtension(${i})">🗑 Delete</button></div>`).join('')
+      : '<div class="empty">No extensions.</div>';
+    document.getElementById('extModal').classList.add('show');
+  }
+  window.closeExt = function(){ document.getElementById('extModal').classList.remove('show'); _extRow = null; };
+  window.deleteExtension = async function(i){
+    const r = _extRow; if (!r) return;
+    const e = (r.extensionEntries || [])[i]; if (!e) return;
+    const reason = prompt(`Delete the extension of ${e.date} (${fmt(n(e.hours))} hrs)?\nIt will be moved to "Deleted by administrator" and can be restored.\n\nReason (optional):`);
+    if (reason === null) return;
+    const entries = r.extensionEntries.filter((_, k) => k !== i);
+    const gone = [...(r.deletedExtensions || []), { date: e.date, hours: n(e.hours), by: who(), at: new Date().toISOString(), reason: reason.trim() }];
+    const extensionHours = entries.reduce((t, x) => t + n(x.hours), 0);
+    const totalHours = Math.max(0, n(r.totalHours) - n(e.hours));
+    try {
+      await setDoc(subRef(r._id), { extensionEntries: entries, extensionHours, totalHours, deletedExtensions: gone }, { merge: true });
+      Object.assign(r, { extensionEntries: entries, extensionHours, totalHours, deletedExtensions: gone });
+      if (r._s.reviewed) r._dirty = true;       // totals changed: save the review again
+      closeExt(); render(); ss(r._dirty ? 'Extension moved to Deleted. Press Save on the row to update the review.' : 'Extension moved to Deleted ✅');
+    } catch(err){ ss('Delete failed: ' + (err?.message || err), false); }
+  };
+  window.restoreExtension = async function(id, k){
+    const r = _rows.find(x => x._id === id); if (!r) return;
+    const gone = [...(r.deletedExtensions || [])]; const e = gone[k]; if (!e) return;
+    gone.splice(k, 1);
+    const entries = [...(r.extensionEntries || []), { date: e.date, hours: n(e.hours) }].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const extensionHours = entries.reduce((t, x) => t + n(x.hours), 0);
+    const totalHours = n(r.totalHours) + n(e.hours);
+    try {
+      await setDoc(subRef(id), { extensionEntries: entries, extensionHours, totalHours, deletedExtensions: gone }, { merge: true });
+      Object.assign(r, { extensionEntries: entries, extensionHours, totalHours, deletedExtensions: gone });
+      if (r._s.reviewed) r._dirty = true;
+      render(); ss('Extension restored ✅');
+    } catch(err){ ss('Restore failed: ' + (err?.message || err), false); }
+  };
+  window.restoreSubmission = restoreSubmission;
+
+  function renderDeleted(){
+    const exts = [];
+    _rows.forEach(r => (r.deletedExtensions || []).forEach((e, k) => exts.push({ r, e, k })));
+    document.getElementById('delCount').textContent = _deleted.length + exts.length;
+    const subHtml = _deleted.map(r => `<tr><td><b>${esc(r.badge)}</b></td><td class="l">${esc(r.staffName)}</td><td>${esc(r.area)}</td>
+      <td>${r.shifts12 || 0} / ${r.shifts9 || 0} / ${r.shifts8 || 0}</td><td>${fmt(n(r.extensionHours))}</td><td>${fmt(n(r.totalHours))}</td>
+      <td class="l">${esc(r.deleted.reason || '—')}</td><td class="l" style="font-size:11px;">${esc(r.deleted.by || '')}<br>${esc(dt(r.deleted.at))}</td>
+      <td class="no-print"><button type="button" onclick="restoreSubmission('${esc(r._id)}')">↩ Restore</button></td></tr>`).join('');
+    const extHtml = exts.map(({ r, e, k }) => `<tr><td><b>${esc(r.badge)}</b></td><td class="l">${esc(r.staffName)}</td><td>${esc(e.date)}</td>
+      <td><b>${fmt(n(e.hours))}</b> hrs</td><td class="l">${esc(e.reason || '—')}</td><td class="l" style="font-size:11px;">${esc(e.by || '')}<br>${esc(dt(e.at))}</td>
+      <td class="no-print"><button type="button" onclick="restoreExtension('${esc(r._id)}', ${k})">↩ Restore</button></td></tr>`).join('');
+    document.getElementById('deletedBody').innerHTML = `
+      <h3 style="margin:8px 4px;font-size:14px;">Deleted submissions — ${MONTHS[curM()-1]} ${curY()}</h3>
+      <table style="min-width:0;"><thead><tr><th>Badge</th><th>Name</th><th>Area</th><th>12h / 9h / 8h</th><th>Ext.</th><th>Total hrs</th><th>Reason</th><th>Deleted by / when</th><th class="no-print"></th></tr></thead>
+      <tbody>${subHtml || '<tr><td colspan="9" class="empty">None.</td></tr>'}</tbody></table>
+      <h3 style="margin:14px 4px 8px;font-size:14px;">Deleted extensions</h3>
+      <table style="min-width:0;"><thead><tr><th>Badge</th><th>Name</th><th>Date</th><th>Hours</th><th>Reason</th><th>Deleted by / when</th><th class="no-print"></th></tr></thead>
+      <tbody>${extHtml || '<tr><td colspan="7" class="empty">None.</td></tr>'}</tbody></table>`;
+  }
 
   // ── Pending history (additions / deductions) ────────────────────────────
   const TYPE_LABEL = { opening:'Starting balance (staff)', adjustment:'Adjustment (admin)', add:'Added to pending', deduct_bcot:'Deducted — Business OT', deduct_leave:'Deducted — Leave days' };
