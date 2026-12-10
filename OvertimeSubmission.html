@@ -514,6 +514,7 @@
       extensionHours: extSum(),
       submittedAt: prev?.submittedAt || nowIso,
       updatedAt: nowIso,
+      deleted: null,
     };
     const btn = document.getElementById('submitBtn');
     btn.disabled = true;
@@ -572,7 +573,7 @@
     try {
       if (_key() && _badge){
         const snap = await getDocs(query(subColl(), where('badge', '==', _badge)));
-        snap.forEach(d => _hist.push({ _id: d.id, ...d.data() }));
+        snap.forEach(d => { const x = d.data(); if (!x.deleted) _hist.push({ _id: d.id, ...x }); });   // skip submissions deleted by the administrator
         const bs = await getDoc(balRef(_badge));
         _bal = bs.exists() ? bs.data() : null;
       }

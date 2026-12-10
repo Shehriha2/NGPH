@@ -902,7 +902,7 @@
       lieuReqSnap.forEach(d=>_lieuReqs.push({_id:d.id,...d.data()}));
       vacSnap.forEach(d=>_vacReqs.push({_id:d.id,...d.data()}));
       dutySnap.forEach(d=>_dutyReqs.push({_id:d.id,...d.data()}));
-      _otSubs=[]; if(otSnap) otSnap.forEach(d=>_otSubs.push({_id:d.id,...d.data()}));
+      _otSubs=[]; if(otSnap) otSnap.forEach(d=>{const x=d.data(); if(!x.deleted)_otSubs.push({_id:d.id,...x});});
 
       // Preceptor check
       const sessName=(_sess.name||'').toLowerCase().trim();
