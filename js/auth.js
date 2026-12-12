@@ -509,11 +509,18 @@
   <div style="border-top:1px solid #e5e7eb;padding-top:16px;flex-shrink:0;">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
       <div style="font-size:12px;font-weight:700;color:#374151;">ADD USER</div>
-      <button onclick="BCOT_AUTH.umImportFromStaff();"
-        style="padding:6px 14px;background:#0f766e;color:#fff;border:none;
-               border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
-        📥 Import All From Staff
-      </button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button onclick="BCOT_AUTH.umResetAll();"
+          style="padding:6px 14px;background:#d97706;color:#fff;border:none;
+                 border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
+          🔑 Reset All to 12345
+        </button>
+        <button onclick="BCOT_AUTH.umImportFromStaff();"
+          style="padding:6px 14px;background:#0f766e;color:#fff;border:none;
+                 border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
+          📥 Import All From Staff
+        </button>
+      </div>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
       <input id="bcot-um-newbadge" type="text" placeholder="Badge no. *"
@@ -786,6 +793,42 @@
     try {
       await saveUsers();
       _renderUserList();
+    } catch (e) { await _bcotAlert('Save failed — check your connection.', 'Error'); }
+  }
+
+  /**
+   * Put every account on the default password 12345, except users who have
+   * set a password of their own (any non-blank value other than 12345).
+   */
+  async function umResetAll() {
+    try {
+      await _withTimeout(loadUsers(), 20000, 'Load users');   // don't overwrite newer changes
+    } catch (e) { await _bcotAlert('Could not load users — check your connection.', 'Connection Error'); return; }
+
+    const hasOwnPwd = u => String(u.password || '') !== '' && String(u.password) !== '12345';
+    const kept    = _users.filter(hasOwnPwd).length;
+    const targets = _users.filter(u => !hasOwnPwd(u) && !(u.password === '12345' && u.firstLogin));
+
+    if (!targets.length) {
+      _renderUserList();
+      await _bcotAlert(
+        `Nothing to reset.<br>${_users.length - kept} user(s) are already on the default <strong>12345</strong> ` +
+        `and ${kept} have their own password.`, 'Reset All');
+      return;
+    }
+
+    const ok = await _bcotConfirm(
+      `Reset <strong>${targets.length}</strong> user(s) to the default password <strong>12345</strong>?<br>` +
+      `They will be required to set a new password on their next login.<br><br>` +
+      `${kept} user(s) with their own password will not be changed.`,
+      'Reset All', { confirmLabel: `Reset ${targets.length}` });
+    if (!ok) return;
+
+    targets.forEach(u => { u.password = '12345'; u.firstLogin = true; });
+    try {
+      await saveUsers();
+      _renderUserList();
+      await _bcotAlert(`Reset ${targets.length} user(s).`, 'Reset All');
     } catch (e) { await _bcotAlert('Save failed — check your connection.', 'Error'); }
   }
 
@@ -1328,6 +1371,7 @@
     umSetBadge,
     umSetPosition,
     umResetPwd,
+    umResetAll,
     umRemoveUser,
     umSaveExt,
     umSaveRole,
