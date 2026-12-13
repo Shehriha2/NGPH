@@ -599,7 +599,7 @@
       catClass: r.type==='earn'?'c-earn':'c-use',
       dates:   (r.endDate&&r.endDate!==r.date)?fd(r.date)+' – '+fd(r.endDate):fd(r.date),
       info:    fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s')+(r.halfDay?' ('+(r.halfPeriod||'AM')+')':''),
-      printId: r.type==='use'?r._id:'',
+      printId: r._id,
       reviewedBy:r.reviewedBy||'',
       reason:  r.reason||'—',
       status:  r.status||'pending',
@@ -680,7 +680,7 @@
                 <td>${statusChip(r.status)}</td>
                 <td style="font-size:11px;color:#64748b;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(r.reviewNote)}">${esc(r.reviewNote||'—')}</td>
                 <td style="white-space:nowrap;font-size:11px;color:#64748b;">${sub}</td>
-                <td class="no-print">${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')">🖨 Print form</button>`:''}</td>
+                <td class="no-print">${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')">🖨 Print form</button> <button class="btn-outline btn-sm" onclick="shareLieuWhatsApp('${r.printId}')" style="color:#166534;border-color:#16a34a;">📲 WhatsApp</button>`:''}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -698,7 +698,7 @@
             <div class="req-card-row"><b>Details</b><span>${r.info}</span></div>
             <div class="req-card-row"><b>Reason</b><span>${esc(r.reason)}</span></div>
             ${r.reviewNote?`<div class="req-card-row"><b>Note</b><span>${esc(r.reviewNote)}</span></div>`:''}
-            <div class="req-card-sub">Submitted ${sub} ${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')" style="margin-left:8px;">🖨 Print form</button>`:''}</div>
+            <div class="req-card-sub">Submitted ${sub} ${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')" style="margin-left:8px;">🖨 Print form</button> <button class="btn-outline btn-sm" onclick="shareLieuWhatsApp('${r.printId}')" style="color:#166534;border-color:#16a34a;">📲 WhatsApp</button>`:''}</div>
           </div>`;
         }).join('')}
       </div>`;
@@ -750,9 +750,28 @@
     return {area,position:_sess?.position||''};
   }
 
+  function reqText(r){
+    const si=staffInfo(), isUse=r.type==='use', end=r.endDate||r.date;
+    const st=r.status==='approved'?'APPROVED':r.status==='rejected'?'REJECTED':'PENDING APPROVAL';
+    const when=(end&&end!==r.date)?`${fd(r.date)} to ${fd(end)}`:fd(r.date);
+    return [`*Lieu Day ${isUse?'Consumption (Leave)':'Addition'} Request*`,'KAMC-WR — Pharmaceutical Care','',
+      `Status: ${st}`,`Name: ${r.staffName||_sess?.name||''}`,`Badge: ${r.badge||_badge}`,
+      [si.position,si.area].filter(Boolean).length?`Position/Area: ${[si.position,si.area].filter(Boolean).join(' — ')}`:null,
+      `${isUse?'Date(s)':'Date'}: ${when}`,
+      `Days: ${fmtDays(r.days)}${r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':''}`,
+      `Reason: ${r.reason||'—'}`,r.note?`Notes: ${r.note}`:null,
+      `Submitted: ${r.submittedAt?new Date(r.submittedAt).toLocaleDateString('en-GB'):'—'}`].filter(x=>x!==null).join('\n');
+  }
+  window.shareLieuWhatsApp=function(id){
+    const r=_lieuReqs.find(x=>x._id===id); if(!r) return;
+    const text=reqText(r);
+    // No phone number in the link: WhatsApp opens its contact picker so the staff member chooses who receives it
+    window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank');
+  };
+
   window.printLeaveForm=function(id){
     const r=_lieuReqs.find(x=>x._id===id); if(!r) return;
-    const si=staffInfo();
+    const si=staffInfo(), isUse=r.type==='use';
     const end=r.endDate||r.date;
     const period=r.halfDay?`Half day — ${r.halfPeriod==='PM'?'PM (afternoon)':'AM (morning)'}`:'Full day(s)';
     const approved=r.status==='approved', rejected=r.status==='rejected';
@@ -761,26 +780,26 @@
     const row=(k,v)=>`<tr><th>${k}</th><td>${v}</td></tr>`;
     const w=window.open('','_blank');
     if(!w){ss('Allow pop-ups to print the form.',false);return;}
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Leave Days Request</title>
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Lieu Day Request</title>
     <style>body{font-family:Arial,sans-serif;margin:30px;color:#111;} h1{font-size:20px;margin:0;color:#1a4f8b;} .sub{font-size:12px;color:#555;margin-bottom:18px;}
     table{border-collapse:collapse;width:100%;margin:10px 0;} th,td{border:1px solid #999;padding:8px 10px;font-size:13px;text-align:left;vertical-align:top;} th{background:#f1f5f9;width:32%;}
     .st{display:inline-block;padding:4px 14px;border:2px solid ${stCol};color:${stCol};font-weight:800;border-radius:6px;}
     .sig{display:flex;gap:30px;margin-top:40px;} .sig div{flex:1;border-top:1px solid #333;padding-top:5px;font-size:12px;}
     .note{font-size:11px;color:#555;margin-top:20px;} @media print{button{display:none;}}</style></head><body>
-    <h1>Leave Days Request Form</h1><div class="sub">KAMC-WR — Pharmaceutical Care</div>
+    <h1>Lieu Day ${isUse?'Consumption (Leave)':'Addition'} Request Form</h1><div class="sub">KAMC-WR — Pharmaceutical Care</div>
     <p>Status: <span class="st">${stTxt}</span></p>
     <table>
       ${row('Staff name',esc(r.staffName||_sess?.name||''))}${row('Badge no.',esc(r.badge||_badge))}
       ${row('Position / Area',esc([si.position,si.area].filter(Boolean).join(' — ')||'—'))}
-      ${row('From',esc(fd(r.date)))}${row('To',esc(fd(end)))}
-      ${row('Number of days',fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s'))}${row('Type',period)}
+      ${isUse?row('From',esc(fd(r.date)))+row('To',esc(fd(end))):row('Date',esc(fd(r.date)))}
+      ${row('Number of days',fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s'))}${isUse?row('Type',period):''}
       ${row('Reason',esc(r.reason||'—'))}${r.note?row('Notes',esc(r.note)):''}
       ${row('Submitted on',esc(r.submittedAt?new Date(r.submittedAt).toLocaleString('en-GB'):'—'))}
       ${approved||rejected?row(approved?'Approved by':'Rejected by',esc(r.reviewedBy||'—')+(r.reviewedAt?' — '+esc(new Date(r.reviewedAt).toLocaleDateString('en-GB')):'')):''}
       ${r.reviewNote?row('Review note',esc(r.reviewNote)):''}
     </table>
     <div class="sig"><div>Staff signature / date</div><div>Supervisor approval / date</div><div>Administrator approval / date</div></div>
-    <p class="note">The leave days are deducted from the lieu day balance only after the supervisor or administrator approves this request.</p>
+    <p class="note">The lieu days are ${isUse?'deducted from':'added to'} the balance only after the supervisor or administrator approves this request.</p>
     <p><button onclick="window.print()">🖨 Print</button></p></body></html>`);
     w.document.close();
     setTimeout(()=>{try{w.focus();w.print();}catch(e){}},300);
@@ -810,8 +829,9 @@
       const ref=await addDoc(lieuReqColl(),entry);
       _lieuReqs.push({_id:ref.id,...entry});
       closeModal('mReq'); renderRequests();
-      ss('Request submitted — awaiting approval. You can print the form from My Requests.');
-      if(isUse&&confirm('Request submitted. Print the leave request form now?')) printLeaveForm(ref.id);
+      ss('Request submitted — awaiting approval.');
+      if(confirm('Request submitted. Print the request form now?')) printLeaveForm(ref.id);
+      if(confirm('Send this request by WhatsApp? You will choose the contact in WhatsApp.')) shareLieuWhatsApp(ref.id);
     }catch(e){ss('Submit failed: '+(e?.message||e),false);}
   };
 
