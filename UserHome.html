@@ -330,13 +330,28 @@
       <div id="mReqDesc" class="info-box"></div>
       <div class="fr">
         <div class="fg">
-          <label class="fl">Date *</label>
-          <input type="date" id="rDate"/>
+          <label class="fl" id="rDateLbl">Date *</label>
+          <input type="date" id="rDate" onchange="updateReqDays()"/>
         </div>
-        <div class="fg">
+        <div class="fg" id="rEndWrap" style="display:none;">
+          <label class="fl">To date *</label>
+          <input type="date" id="rEnd" onchange="updateReqDays()"/>
+        </div>
+        <div class="fg" id="rDaysWrap">
           <label class="fl">Days *</label>
           <input type="number" id="rDays" min="0.5" max="30" step="0.5" placeholder="e.g. 1"/>
         </div>
+      </div>
+      <div id="rHalfWrap" style="display:none;margin-bottom:10px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
+          <input type="checkbox" id="rHalf" onchange="updateReqDays()" style="width:16px;height:16px;"/> I need a half day
+        </label>
+        <div id="rHalfPer" style="display:none;margin-top:6px;font-size:13px;">
+          <b>Which half?</b>
+          <label style="margin-left:10px;cursor:pointer;"><input type="radio" name="rHalfP" value="AM" checked/> AM (morning)</label>
+          <label style="margin-left:10px;cursor:pointer;"><input type="radio" name="rHalfP" value="PM"/> PM (afternoon)</label>
+        </div>
+        <div style="font-size:11px;color:#64748b;margin-top:4px;">A half day can only be requested for a single day (From and To must be the same date).</div>
       </div>
       <div class="fg">
         <label class="fl">Reason *</label>
@@ -582,8 +597,10 @@
       _kind:'lieu', _id:r._id, submittedAt:r.submittedAt||'',
       catLabel: r.type==='earn'?'Lieu Addition':'Lieu Use',
       catClass: r.type==='earn'?'c-earn':'c-use',
-      dates:   fd(r.date),
-      info:    fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s'),
+      dates:   (r.endDate&&r.endDate!==r.date)?fd(r.date)+' – '+fd(r.endDate):fd(r.date),
+      info:    fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s')+(r.halfDay?' ('+(r.halfPeriod||'AM')+')':''),
+      printId: r.type==='use'?r._id:'',
+      reviewedBy:r.reviewedBy||'',
       reason:  r.reason||'—',
       status:  r.status||'pending',
       reviewNote: r.reviewNote||''
@@ -649,6 +666,7 @@
               <th>Status</th>
               <th>Review Note</th>
               <th>Submitted</th>
+              <th class="no-print"></th>
             </tr>
           </thead>
           <tbody>
@@ -662,6 +680,7 @@
                 <td>${statusChip(r.status)}</td>
                 <td style="font-size:11px;color:#64748b;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(r.reviewNote)}">${esc(r.reviewNote||'—')}</td>
                 <td style="white-space:nowrap;font-size:11px;color:#64748b;">${sub}</td>
+                <td class="no-print">${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')">🖨 Print form</button>`:''}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -679,7 +698,7 @@
             <div class="req-card-row"><b>Details</b><span>${r.info}</span></div>
             <div class="req-card-row"><b>Reason</b><span>${esc(r.reason)}</span></div>
             ${r.reviewNote?`<div class="req-card-row"><b>Note</b><span>${esc(r.reviewNote)}</span></div>`:''}
-            <div class="req-card-sub">Submitted ${sub}</div>
+            <div class="req-card-sub">Submitted ${sub} ${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')" style="margin-left:8px;">🖨 Print form</button>`:''}</div>
           </div>`;
         }).join('')}
       </div>`;
@@ -699,11 +718,72 @@
       ?'Submit this form to request that lieu days be added to your balance.<br>Your charge person will review and approve.'
       :'Submit this form to request consumption of lieu days from your balance.<br>Your charge person will review and approve.';
     document.getElementById('rDate').value  =today();
+    document.getElementById('rEnd').value   =today();
     document.getElementById('rDays').value  ='';
+    document.getElementById('rHalf').checked=false;
+    document.getElementById('rDateLbl').textContent=isEarn?'Date *':'From date *';
+    document.getElementById('rEndWrap').style.display=isEarn?'none':'';
+    document.getElementById('rDays').readOnly=!isEarn;
+    document.getElementById('rDays').style.background=isEarn?'':'#eef2f7';
+    updateReqDays();
     document.getElementById('rReason').value='';
     document.getElementById('rNote').value  ='';
     document.getElementById('mReq').classList.add('show');
     setTimeout(()=>document.getElementById('rDays').focus(),120);
+  };
+
+  window.updateReqDays=function(){
+    if(_reqType!=='use') return;
+    const s=document.getElementById('rDate').value, e=document.getElementById('rEnd').value;
+    const single=!!s&&s===e;
+    document.getElementById('rHalfWrap').style.display=single?'':'none';
+    if(!single) document.getElementById('rHalf').checked=false;
+    const half=document.getElementById('rHalf').checked;
+    document.getElementById('rHalfPer').style.display=half?'':'none';
+    const d=half?0.5:calcDays(s,e);
+    document.getElementById('rDays').value=d>0?String(d):'';
+  };
+
+  function staffInfo(){
+    let area='';
+    try{ const a=JSON.parse(localStorage.getItem('BCOT_STAFF_RECORDS_V2')||'[]'); const rec=(Array.isArray(a)?a:Object.values(a)).find(x=>String(x.badge)===String(_badge)); area=rec?.area||''; }catch(e){}
+    return {area,position:_sess?.position||''};
+  }
+
+  window.printLeaveForm=function(id){
+    const r=_lieuReqs.find(x=>x._id===id); if(!r) return;
+    const si=staffInfo();
+    const end=r.endDate||r.date;
+    const period=r.halfDay?`Half day — ${r.halfPeriod==='PM'?'PM (afternoon)':'AM (morning)'}`:'Full day(s)';
+    const approved=r.status==='approved', rejected=r.status==='rejected';
+    const stTxt=approved?'APPROVED':rejected?'REJECTED':'PENDING APPROVAL';
+    const stCol=approved?'#166534':rejected?'#b91c1c':'#b45309';
+    const row=(k,v)=>`<tr><th>${k}</th><td>${v}</td></tr>`;
+    const w=window.open('','_blank');
+    if(!w){ss('Allow pop-ups to print the form.',false);return;}
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Leave Days Request</title>
+    <style>body{font-family:Arial,sans-serif;margin:30px;color:#111;} h1{font-size:20px;margin:0;color:#1a4f8b;} .sub{font-size:12px;color:#555;margin-bottom:18px;}
+    table{border-collapse:collapse;width:100%;margin:10px 0;} th,td{border:1px solid #999;padding:8px 10px;font-size:13px;text-align:left;vertical-align:top;} th{background:#f1f5f9;width:32%;}
+    .st{display:inline-block;padding:4px 14px;border:2px solid ${stCol};color:${stCol};font-weight:800;border-radius:6px;}
+    .sig{display:flex;gap:30px;margin-top:40px;} .sig div{flex:1;border-top:1px solid #333;padding-top:5px;font-size:12px;}
+    .note{font-size:11px;color:#555;margin-top:20px;} @media print{button{display:none;}}</style></head><body>
+    <h1>Leave Days Request Form</h1><div class="sub">KAMC-WR — Pharmaceutical Care</div>
+    <p>Status: <span class="st">${stTxt}</span></p>
+    <table>
+      ${row('Staff name',esc(r.staffName||_sess?.name||''))}${row('Badge no.',esc(r.badge||_badge))}
+      ${row('Position / Area',esc([si.position,si.area].filter(Boolean).join(' — ')||'—'))}
+      ${row('From',esc(fd(r.date)))}${row('To',esc(fd(end)))}
+      ${row('Number of days',fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s'))}${row('Type',period)}
+      ${row('Reason',esc(r.reason||'—'))}${r.note?row('Notes',esc(r.note)):''}
+      ${row('Submitted on',esc(r.submittedAt?new Date(r.submittedAt).toLocaleString('en-GB'):'—'))}
+      ${approved||rejected?row(approved?'Approved by':'Rejected by',esc(r.reviewedBy||'—')+(r.reviewedAt?' — '+esc(new Date(r.reviewedAt).toLocaleDateString('en-GB')):'')):''}
+      ${r.reviewNote?row('Review note',esc(r.reviewNote)):''}
+    </table>
+    <div class="sig"><div>Staff signature / date</div><div>Supervisor approval / date</div><div>Administrator approval / date</div></div>
+    <p class="note">The leave days are deducted from the lieu day balance only after the supervisor or administrator approves this request.</p>
+    <p><button onclick="window.print()">🖨 Print</button></p></body></html>`);
+    w.document.close();
+    setTimeout(()=>{try{w.focus();w.print();}catch(e){}},300);
   };
 
   window.closeModal=function(id){
@@ -712,19 +792,26 @@
 
   window.submitReq=async function(){
     const date  =document.getElementById('rDate').value;
-    const days  =parseFloat(document.getElementById('rDays').value);
+    const isUse =_reqType==='use';
+    const endDate=isUse?document.getElementById('rEnd').value:date;
+    const half  =isUse&&document.getElementById('rHalf').checked&&date&&date===endDate;
+    const halfPeriod=half?(document.querySelector('input[name="rHalfP"]:checked')?.value||'AM'):'';
+    const days  =isUse?(half?0.5:calcDays(date,endDate)):parseFloat(document.getElementById('rDays').value);
     const reason=document.getElementById('rReason').value.trim();
     const note  =document.getElementById('rNote').value.trim();
     if(!date)       {ss('Please select a date.',false);return;}
+    if(isUse&&(!endDate||endDate<date)){ss('The To date must be on or after the From date.',false);return;}
     if(!days||days<=0){ss('Enter a valid number of days.',false);return;}
     if(!reason)     {ss('Reason is required.',false);return;}
     const entry={badge:_badge,staffName:_sess.name||'',type:_reqType,days,date,reason,note,
       status:'pending',submittedAt:new Date().toISOString()};
+    if(isUse){ entry.endDate=endDate; entry.halfDay=!!half; entry.halfPeriod=halfPeriod; }
     try{
       const ref=await addDoc(lieuReqColl(),entry);
       _lieuReqs.push({_id:ref.id,...entry});
       closeModal('mReq'); renderRequests();
-      ss('Request submitted — awaiting charge person review.');
+      ss('Request submitted — awaiting approval. You can print the form from My Requests.');
+      if(isUse&&confirm('Request submitted. Print the leave request form now?')) printLeaveForm(ref.id);
     }catch(e){ss('Submit failed: '+(e?.message||e),false);}
   };
 
