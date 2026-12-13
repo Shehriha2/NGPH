@@ -354,6 +354,13 @@
         <div style="font-size:11px;color:#64748b;margin-top:4px;">A half day can only be requested for a single day (From and To must be the same date).</div>
       </div>
       <div class="fg">
+        <label class="fl">Send for approval to * <span style="font-weight:400;color:#64748b;">(choose at least one)</span></label>
+        <details id="rAppr" style="border:1px solid var(--border);border-radius:7px;background:#fff;">
+          <summary id="rApprSum" style="padding:8px 10px;cursor:pointer;font-size:13px;color:#1e293b;">— Select charge person / administrator —</summary>
+          <div id="rApprList" style="max-height:170px;overflow:auto;padding:4px 10px 8px;border-top:1px solid var(--border);"></div>
+        </details>
+      </div>
+      <div class="fg">
         <label class="fl">Reason *</label>
         <input type="text" id="rReason" placeholder="e.g. Weekend on-call 12 Jan, public holiday coverage…"/>
       </div>
@@ -490,6 +497,7 @@
   let _badge     = '';
   let _lieu      = null;
   let _lieuReqs  = [];   // lieu_requests
+  let _approvers = [];   // charge persons / administrators the staff can send requests to
   let _vacReqs   = [];   // vacation_requests
   let _dutyReqs  = [];   // duty_requests
   let _reqType   = 'earn';
@@ -728,9 +736,26 @@
     updateReqDays();
     document.getElementById('rReason').value='';
     document.getElementById('rNote').value  ='';
+    renderApprovers();
     document.getElementById('mReq').classList.add('show');
     setTimeout(()=>document.getElementById('rDays').focus(),120);
   };
+
+  function renderApprovers(){
+    const list=document.getElementById('rApprList');
+    document.getElementById('rAppr').open=false;
+    list.innerHTML=_approvers.length?_approvers.map((a,i)=>`<label style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px;cursor:pointer;">
+      <input type="checkbox" class="rApprChk" value="${i}" onchange="updateApprSummary()" style="width:16px;height:16px;"/> <span>${esc(a.name)} <span style="color:#64748b;font-size:11px;">· ${a.role}</span></span></label>`).join('')
+      :'<div style="padding:8px 0;font-size:12px;color:#b91c1c;">No charge person / administrator found. Contact your manager.</div>';
+    updateApprSummary();
+  }
+  window.updateApprSummary=function(){
+    const sel=selectedApprovers();
+    document.getElementById('rApprSum').textContent=sel.length?sel.map(a=>a.name).join(', '):'— Select charge person / administrator —';
+  };
+  function selectedApprovers(){
+    return [...document.querySelectorAll('.rApprChk:checked')].map(c=>_approvers[Number(c.value)]).filter(Boolean);
+  }
 
   window.updateReqDays=function(){
     if(_reqType!=='use') return;
@@ -760,6 +785,7 @@
       `${isUse?'Date(s)':'Date'}: ${when}`,
       `Days: ${fmtDays(r.days)}${r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':''}`,
       `Reason: ${r.reason||'—'}`,r.note?`Notes: ${r.note}`:null,
+      (r.approvers&&r.approvers.length)?`For approval by: ${r.approvers.map(a=>a.name).join(', ')}`:null,
       `Submitted: ${r.submittedAt?new Date(r.submittedAt).toLocaleDateString('en-GB'):'—'}`].filter(x=>x!==null).join('\n');
   }
   window.shareLieuWhatsApp=function(id){
@@ -793,6 +819,7 @@
       ${row('Position / Area',esc([si.position,si.area].filter(Boolean).join(' — ')||'—'))}
       ${isUse?row('From',esc(fd(r.date)))+row('To',esc(fd(end))):row('Date',esc(fd(r.date)))}
       ${row('Number of days',fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s'))}${isUse?row('Type',period):''}
+      ${(r.approvers&&r.approvers.length)?row('For approval by',esc(r.approvers.map(a=>a.name+' ('+a.role+')').join(', '))):''}
       ${row('Reason',esc(r.reason||'—'))}${r.note?row('Notes',esc(r.note)):''}
       ${row('Submitted on',esc(r.submittedAt?new Date(r.submittedAt).toLocaleString('en-GB'):'—'))}
       ${approved||rejected?row(approved?'Approved by':'Rejected by',esc(r.reviewedBy||'—')+(r.reviewedAt?' — '+esc(new Date(r.reviewedAt).toLocaleDateString('en-GB')):'')):''}
@@ -822,7 +849,9 @@
     if(isUse&&(!endDate||endDate<date)){ss('The To date must be on or after the From date.',false);return;}
     if(!days||days<=0){ss('Enter a valid number of days.',false);return;}
     if(!reason)     {ss('Reason is required.',false);return;}
-    const entry={badge:_badge,staffName:_sess.name||'',type:_reqType,days,date,reason,note,
+    const approvers=selectedApprovers();
+    if(!approvers.length){ss('Please choose at least one charge person or administrator for approval.',false);document.getElementById('rAppr').open=true;return;}
+    const entry={badge:_badge,staffName:_sess.name||'',type:_reqType,days,date,reason,note,approvers,
       status:'pending',submittedAt:new Date().toISOString()};
     if(isUse){ entry.endDate=endDate; entry.halfDay=!!half; entry.halfPeriod=halfPeriod; }
     try{
@@ -992,14 +1021,15 @@
   async function loadData(){
     const k=_key(); if(!k) return;
     try{
-      const [lieuSnap,lieuReqSnap,vacSnap,dutySnap,precSnap,bcAccessSnap,otSnap]=await Promise.all([
+      const [lieuSnap,lieuReqSnap,vacSnap,dutySnap,precSnap,bcAccessSnap,otSnap,usersSnap]=await Promise.all([
         getDoc(lieuRef(_badge)),
         getDocs(query(lieuReqColl(), where('badge','==',_badge))),
         getDocs(query(vacReqColl(),  where('badge','==',_badge))),
         getDocs(query(dutyReqColl(), where('badge','==',_badge))),
         getDocs(collection(db,'bcot_overtime_secure',k,'preceptors')),
         getDoc(doc(db,'bcot_overtime_secure',k,'app_config','bccode_access')),
-        getDocs(query(otSubColl(), where('badge','==',_badge))).catch(()=>null)
+        getDocs(query(otSubColl(), where('badge','==',_badge))).catch(()=>null),
+        getDoc(doc(db,'bcot_overtime_secure',k,'app_auth','USERS')).catch(()=>null)
       ]);
 
       _lieu     =lieuSnap.exists()?lieuSnap.data():null;
@@ -1009,6 +1039,10 @@
       lieuReqSnap.forEach(d=>_lieuReqs.push({_id:d.id,...d.data()}));
       vacSnap.forEach(d=>_vacReqs.push({_id:d.id,...d.data()}));
       dutySnap.forEach(d=>_dutyReqs.push({_id:d.id,...d.data()}));
+      _approvers=(usersSnap&&usersSnap.exists()?(usersSnap.data().users||[]):[])
+        .filter(u=>(u.app_role==='admin'||u.app_role==='charge')&&String(u.badge)!==String(_badge))
+        .map(u=>({badge:String(u.badge||''),name:[u.nameTitle,u.name].filter(Boolean).join(' ')||String(u.badge||''),role:u.app_role==='admin'?'Administrator':'Charge person'}))
+        .sort((a,b)=>a.name.localeCompare(b.name));
       _otSubs=[]; if(otSnap) otSnap.forEach(d=>{const x=d.data(); if(!x.deleted)_otSubs.push({_id:d.id,...x});});
 
       // Preceptor check

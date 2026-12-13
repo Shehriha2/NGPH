@@ -825,6 +825,7 @@
                 <strong>${r.days} day${r.days!==1?'s':''}</strong>${r.halfDay ? ' (half day ' + esc(r.halfPeriod||'AM') + ')' : ''} &nbsp;·&nbsp; ${dateStr}${(r.endDate && r.endDate!==r.date) ? ' → ' + new Date(r.endDate+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : ''} &nbsp;·&nbsp; ${esc(r.reason||'—')}
               </div>
               ${r.note ? `<div style="font-size:11px;color:#64748b;font-style:italic;">${esc(r.note)}</div>` : ''}
+              ${(r.approvers && r.approvers.length) ? `<div style="font-size:11px;color:#1e40af;margin-top:2px;">Sent for approval to: ${r.approvers.map(x => esc(x.name)).join(', ')}</div>` : ''}
               <div style="font-size:10px;color:#94a3b8;margin-top:4px;">Submitted: ${sub}</div>
             </div>
             <div style="display:flex;gap:7px;flex-shrink:0;align-items:center;">
