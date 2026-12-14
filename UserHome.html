@@ -804,8 +804,13 @@
     const stTxt=approved?'APPROVED':rejected?'REJECTED':'PENDING APPROVAL';
     const stCol=approved?'#166534':rejected?'#b91c1c':'#b45309';
     const row=(k,v)=>`<tr><th>${k}</th><td>${v}</td></tr>`;
-    const w=window.open('','_blank');
-    if(!w){ss('Allow pop-ups to print the form.',false);return;}
+    // Print from a hidden frame inside this page, so the staff member never leaves the portal
+    const old=document.getElementById('printFrame'); if(old) old.remove();
+    const fr=document.createElement('iframe');
+    fr.id='printFrame'; fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(fr);
+    const w=fr.contentWindow;
+    w.document.open();
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Lieu Day Request</title>
     <style>body{font-family:Arial,sans-serif;margin:30px;color:#111;} h1{font-size:20px;margin:0;color:#1a4f8b;} .sub{font-size:12px;color:#555;margin-bottom:18px;}
     table{border-collapse:collapse;width:100%;margin:10px 0;} th,td{border:1px solid #999;padding:8px 10px;font-size:13px;text-align:left;vertical-align:top;} th{background:#f1f5f9;width:32%;}
@@ -827,9 +832,9 @@
     </table>
     <div class="sig"><div>Staff signature / date</div><div>Supervisor approval / date</div><div>Administrator approval / date</div></div>
     <p class="note">The lieu days are ${isUse?'deducted from':'added to'} the balance only after the supervisor or administrator approves this request.</p>
-    <p><button onclick="window.print()">🖨 Print</button></p></body></html>`);
+    </body></html>`);
     w.document.close();
-    setTimeout(()=>{try{w.focus();w.print();}catch(e){}},300);
+    setTimeout(()=>{try{w.focus();w.print();}catch(e){ss('Could not open the print dialog.',false);}},300);
   };
 
   window.closeModal=function(id){
