@@ -55,6 +55,9 @@
     .card h3{font-size:13px;color:var(--navy);margin-bottom:6px;}
     @media print{.no-print{display:none !important;} body{padding:0;background:#fff;} input{border:none;}}
   </style>
+<link rel="manifest" href="manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="icon.svg"/>
+<meta name="theme-color" content="#1a4f8b"/>
 </head>
 <body>
 
@@ -160,10 +163,11 @@
 <script src="js/vendor/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script src="js/version-check.js"></script>
+<script src="js/notify.js"></script>
 <script src="js/auth.js?v=18"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, arrayUnion }
+  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, arrayUnion, onSnapshot }
     from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const app = initializeApp({
@@ -661,6 +665,26 @@
     document.getElementById('authOverlay').style.display = 'none';
     document.getElementById('app').style.display = '';
     loadAll();
+    // Live watch: notify the administrator when a staff member sends a message
+    if (window.BCOT_NOTIFY){
+      BCOT_NOTIFY.init();
+      const seen = new Map(); let first = true;
+      try {
+        onSnapshot(query(coll(), where('unreadAdmin', '==', true)), snap => {
+          let unread = 0, fresh = null;
+          snap.forEach(d => {
+            const x = d.data(); if (x.deleted) return;
+            unread++;
+            const last = (x.messages || []).slice(-1)[0], key = last?.at || '';
+            if (seen.get(d.id) !== key){ if (!first && last && last.from === 'staff') fresh = last; seen.set(d.id, key); }
+          });
+          BCOT_NOTIFY.setCount(unread);
+          if (first && unread) BCOT_NOTIFY.show('Overtime messages', `${unread} unread message${unread > 1 ? 's' : ''} from staff.`, 'bcot-msg', 'OvertimeSubmissions.html');
+          else if (fresh) BCOT_NOTIFY.show(`${fresh.name || 'Staff'} — new message`, String(fresh.text || '').slice(0, 140), 'bcot-msg', 'OvertimeSubmissions.html');
+          first = false;
+        }, e => console.warn('msg watch', e));
+      } catch(e){ console.warn(e); }
+    }
   })();
 </script>
 </body>

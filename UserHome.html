@@ -164,6 +164,9 @@
 
     @media print{.no-print{display:none!important;}}
   </style>
+<link rel="manifest" href="manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="icon.svg"/>
+<meta name="theme-color" content="#1a4f8b"/>
 </head>
 <body>
 
@@ -478,9 +481,10 @@
 
 <script src="config.js"></script>
 <script src="js/version-check.js"></script>
+<script src="js/notify.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, collection, doc, getDoc, getDocs, addDoc, query, where }
+  import { getFirestore, collection, doc, getDoc, getDocs, addDoc, query, where, onSnapshot }
     from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const app = initializeApp({
@@ -584,6 +588,32 @@
   }
 
   // ── Overtime submissions: review status + new messages ───────────────────
+  // Live watch for new admin messages: notification + unread count on the tab/app icon
+  function startMsgWatch(){
+    if(!window.BCOT_NOTIFY||!_badge) return;
+    BCOT_NOTIFY.init();
+    const seen=new Map(); let first=true;
+    try{
+      onSnapshot(query(otSubColl(),where('badge','==',_badge)),snap=>{
+        _otSubs=[]; let unread=0, fresh=null;
+        snap.forEach(d=>{
+          const x=d.data(); if(x.deleted) return;
+          _otSubs.push({_id:d.id,...x});
+          if(x.unreadStaff){
+            unread++;
+            const last=(x.messages||[]).slice(-1)[0], key=last?.at||'';
+            if(seen.get(d.id)!==key){ if(!first) fresh=last; seen.set(d.id,key); }
+          }
+        });
+        renderOtSubs();
+        BCOT_NOTIFY.setCount(unread);
+        if(first&&unread) BCOT_NOTIFY.show('KAMC-WR','You have '+unread+' unread message'+(unread>1?'s':'')+' from the administrator.','bcot-msg','UserHome.html');
+        else if(fresh) BCOT_NOTIFY.show((fresh.name||'Administrator')+' — new message',String(fresh.text||'').slice(0,140),'bcot-msg','OvertimeSubmission.html');
+        first=false;
+      },e=>console.warn('msg watch',e));
+    }catch(e){console.warn(e);}
+  }
+
   function renderOtSubs(){
     const card=document.getElementById('otCard'), list=document.getElementById('otList');
     if(!_otSubs.length){ card.style.display='none'; return; }
@@ -1094,6 +1124,7 @@
     renderBalance();
     renderRequests();
     renderOtSubs();
+    startMsgWatch();
     document.getElementById('authOv').style.display='none';
     document.getElementById('main').style.display='';
   }
