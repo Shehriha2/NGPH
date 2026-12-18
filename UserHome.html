@@ -162,6 +162,13 @@
       .fg input,.fg textarea,.fg select{font-size:16px;}
     }
 
+    .lc-thread{max-height:300px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:10px;background:#f8fafc;display:flex;flex-direction:column;gap:8px;}
+    .lc-msg{max-width:82%;padding:7px 11px;border-radius:12px;font-size:12px;line-height:1.5;word-wrap:break-word;white-space:pre-wrap;}
+    .lc-msg small{display:block;font-size:10px;opacity:.7;margin-top:3px;}
+    .lc-msg.them{align-self:flex-start;background:#dbeafe;color:#1e3a8a;border-bottom-left-radius:3px;}
+    .lc-msg.me{align-self:flex-end;background:#ccfbf1;color:#115e59;border-bottom-right-radius:3px;}
+    .lc-send{display:flex;gap:8px;margin-top:8px;} .lc-send textarea{flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:Arial,sans-serif;resize:none;outline:none;}
+    .lc-dot{display:inline-block;background:#dc2626;color:#fff;border-radius:9px;font-size:9px;padding:1px 6px;font-weight:800;margin-left:3px;}
     @media print{.no-print{display:none!important;}}
   </style>
 <link rel="manifest" href="manifest.webmanifest"/>
@@ -386,6 +393,24 @@
   </div>
 </div>
 
+<!-- ── Lieu request chat ───────────────────────────────────────────────── -->
+<div id="mChat" class="mbd">
+  <div class="mbox">
+    <div class="mhd" style="background:linear-gradient(135deg,#1a4f8b,#0f766e);">
+      <span id="lcTitle">Messages</span>
+      <button onclick="closeLieuChat()"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="mbody">
+      <div id="lcInfo" class="info-box" style="font-size:11px;"></div>
+      <div class="lc-thread" id="lcThread"></div>
+      <div class="lc-send">
+        <textarea id="lcText" rows="2" maxlength="1000" placeholder="Write a message…"></textarea>
+        <button class="btn-green" onclick="sendLieuChat()">Send</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ── Vacation Modal ──────────────────────────────────────────────────── -->
 <div id="mVac" class="mbd">
   <div class="mbox">
@@ -491,7 +516,7 @@
 <script src="js/notify.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, query, where, onSnapshot }
+  import { getFirestore, collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, query, where, onSnapshot, arrayUnion }
     from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const app = initializeApp({
@@ -595,6 +620,51 @@
   }
 
   // ── Overtime submissions: review status + new messages ───────────────────
+  // ── Chat on a lieu request (staff <-> chosen charge person / administrator) ─
+  let _lcId=null;
+  const lcFind=id=>_lieuReqs.find(x=>x._id===id)||_apprReqs.find(x=>x._id===id);
+  const lcSide=r=>String(r.badge)===String(_badge)?'staff':'approver';
+  window.openLieuChat=function(id){ _lcId=id; document.getElementById('mChat').classList.add('show'); refreshLieuChat(true); };
+  window.closeLieuChat=function(){ _lcId=null; document.getElementById('mChat').classList.remove('show'); };
+  function refreshLieuChat(){
+    if(!_lcId) return;
+    const r=lcFind(_lcId); if(!r) return;
+    const side=lcSide(r), msgs=Array.isArray(r.messages)?r.messages:[];
+    document.getElementById('lcTitle').textContent=side==='staff'?'Messages about your request':'Messages — '+(r.staffName||'');
+    document.getElementById('lcInfo').innerHTML='Lieu day '+(r.type==='use'?'consumption':'addition')+' · '+fmtDays(r.days)+' day(s) · '+fd(r.date)+
+      (side==='staff'?'<br>Sent to: '+esc((r.approvers||[]).map(a=>a.name).join(', ')||'—'):'');
+    const th=document.getElementById('lcThread');
+    th.innerHTML=msgs.length?msgs.map(m=>`<div class="lc-msg ${m.from===side?'me':'them'}">${esc(m.text)}<small>${m.from===side?'You':esc(m.name||(m.from==='staff'?'Staff':'Approver'))} · ${esc(new Date(m.at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}</small></div>`).join('')
+      :'<div style="color:#94a3b8;font-size:12px;text-align:center;">No messages yet.</div>';
+    th.scrollTop=th.scrollHeight;
+    const flag=side==='staff'?'unreadStaff':'unreadApprover';
+    if(r[flag]){ r[flag]=false; updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',r._id),{[flag]:false}).catch(()=>{}); }
+  }
+  window.sendLieuChat=async function(){
+    const r=_lcId&&lcFind(_lcId); if(!r) return;
+    const ta=document.getElementById('lcText'), text=ta.value.trim(); if(!text) return;
+    const side=lcSide(r);
+    const msg={from:side,name:side==='staff'?(_sess.name||''):meName(),text,at:new Date().toISOString()};
+    try{
+      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',r._id),{messages:arrayUnion(msg),[side==='staff'?'unreadApprover':'unreadStaff']:true});
+      r.messages=[...(r.messages||[]),msg]; ta.value=''; refreshLieuChat(); renderRequests(); if(isApprover()) renderApprovals();
+    }catch(e){ ss('Could not send: '+(e?.message||e),false); }
+  };
+  // live updates of my own requests (new approver messages / status changes)
+  function startLieuWatch(){
+    let first=true; const seen=new Map();
+    try{
+      onSnapshot(query(lieuReqColl(),where('badge','==',_badge)),snap=>{
+        _lieuReqs=[]; let fresh=null;
+        snap.forEach(d=>{const r={_id:d.id,...d.data()}; _lieuReqs.push(r);
+          if(r.unreadStaff){ const last=(r.messages||[]).slice(-1)[0], key=last?.at||''; if(seen.get(r._id)!==key){ if(!first&&last&&last.from==='approver') fresh=last; seen.set(r._id,key); } } });
+        renderRequests(); refreshLieuChat();
+        if(fresh&&window.BCOT_NOTIFY) BCOT_NOTIFY.show((fresh.name||'Approver')+' — new message',String(fresh.text||'').slice(0,140),'bcot-lieu','UserHome.html');
+        first=false;
+      },e=>console.warn('lieu watch',e));
+    }catch(e){console.warn(e);}
+  }
+
   // ── Requests sent to me for approval (admin / charge person) ──────────────
   let _apprReqs=[];
   const isApprover=()=>_sess&&(_sess.app_role==='admin'||_sess.app_role==='charge');
@@ -607,10 +677,16 @@
   async function loadApprovals(){
     const el=document.getElementById('apprList');
     try{
-      const snap=await getDocs(lieuReqColl());
-      _apprReqs=[]; snap.forEach(d=>{const r={_id:d.id,...d.data()}; if((r.approvers||[]).some(a=>String(a.badge)===String(_badge))) _apprReqs.push(r);});
-      _apprReqs.sort((a,b)=>(b.submittedAt||'').localeCompare(a.submittedAt||''));
-      renderApprovals();
+      let first=true; const seen=new Map();
+      onSnapshot(lieuReqColl(),snap=>{
+        _apprReqs=[]; let unread=0, fresh=null;
+        snap.forEach(d=>{const r={_id:d.id,...d.data()}; if(!(r.approvers||[]).some(a=>String(a.badge)===String(_badge))) return; _apprReqs.push(r);
+          if(r.unreadApprover){ unread++; const last=(r.messages||[]).slice(-1)[0], key=last?.at||''; if(seen.get(r._id)!==key){ if(!first&&last&&last.from==='staff') fresh=last; seen.set(r._id,key); } } });
+        _apprReqs.sort((a,b)=>(b.submittedAt||'').localeCompare(a.submittedAt||''));
+        renderApprovals(); refreshLieuChat();
+        if(window.BCOT_NOTIFY){ if(first&&unread) BCOT_NOTIFY.show('Lieu requests',unread+' request chat'+(unread>1?'s have':' has')+' unread messages.','bcot-lieu','UserHome.html'); else if(fresh) BCOT_NOTIFY.show((fresh.name||'Staff')+' — new message',String(fresh.text||'').slice(0,140),'bcot-lieu','UserHome.html'); }
+        first=false;
+      },e=>{ el.innerHTML='<span style="color:#dc2626;font-size:12px;">Could not load requests: '+esc(e?.message||e)+'</span>'; });
     }catch(e){ el.innerHTML='<span style="color:#dc2626;font-size:12px;">Could not load requests: '+esc(e?.message||e)+'</span>'; }
   }
   function renderApprovals(){
@@ -631,6 +707,8 @@
             <div style="font-size:12px;color:#374151;margin-top:2px;">${esc(r.reason||'—')}${r.note?' — <i>'+esc(r.note)+'</i>':''}</div>
             ${st!=='pending'&&r.reviewedBy?`<div style="font-size:10px;color:#94a3b8;margin-top:3px;">${st==='approved'?'Approved':'Rejected'} by ${esc(r.reviewedBy)}${r.reviewNote?' — '+esc(r.reviewNote):''}</div>`:''}
           </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;">
+            <button class="btn-outline btn-sm" onclick="openLieuChat('${r._id}')">💬 Chat${r.unreadApprover?'<span class="lc-dot">new</span>':((r.messages||[]).length?' ('+(r.messages||[]).length+')':'')}</button></div>
           ${st==='pending'?`<div style="display:flex;gap:6px;flex-shrink:0;">
             <button class="btn-green btn-sm" onclick="approveLieu('${r._id}')">✓ Approve</button>
             <button class="btn-outline-red btn-sm" onclick="rejectLieu('${r._id}')">✗ Reject</button></div>`:''}
@@ -712,7 +790,7 @@
       catClass: r.type==='earn'?'c-earn':'c-use',
       dates:   (r.endDate&&r.endDate!==r.date)?fd(r.date)+' – '+fd(r.endDate):fd(r.date),
       info:    fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s')+(r.halfDay?' ('+(r.halfPeriod||'AM')+')':''),
-      printId: r._id,
+      printId: r._id, unread: !!r.unreadStaff, msgCount: (r.messages||[]).length,
       reviewedBy:r.reviewedBy||'',
       reason:  r.reason||'—',
       status:  r.status||'pending',
@@ -793,7 +871,7 @@
                 <td>${statusChip(r.status)}</td>
                 <td style="font-size:11px;color:#64748b;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(r.reviewNote)}">${esc(r.reviewNote||'—')}</td>
                 <td style="white-space:nowrap;font-size:11px;color:#64748b;">${sub}</td>
-                <td class="no-print">${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')">🖨 Print form</button> <button class="btn-outline btn-sm" onclick="shareLieuWhatsApp('${r.printId}')" style="color:#166534;border-color:#16a34a;">📲 WhatsApp</button>`:''}</td>
+                <td class="no-print">${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')">🖨 Print form</button> <button class="btn-outline btn-sm" onclick="shareLieuWhatsApp('${r.printId}')" style="color:#166534;border-color:#16a34a;">📲 WhatsApp</button> <button class="btn-outline btn-sm" onclick="openLieuChat('${r.printId}')">💬 Chat${r.unread?'<span class="lc-dot">new</span>':(r.msgCount?' ('+r.msgCount+')':'')}</button>`:''}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -811,7 +889,7 @@
             <div class="req-card-row"><b>Details</b><span>${r.info}</span></div>
             <div class="req-card-row"><b>Reason</b><span>${esc(r.reason)}</span></div>
             ${r.reviewNote?`<div class="req-card-row"><b>Note</b><span>${esc(r.reviewNote)}</span></div>`:''}
-            <div class="req-card-sub">Submitted ${sub} ${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')" style="margin-left:8px;">🖨 Print form</button> <button class="btn-outline btn-sm" onclick="shareLieuWhatsApp('${r.printId}')" style="color:#166534;border-color:#16a34a;">📲 WhatsApp</button>`:''}</div>
+            <div class="req-card-sub">Submitted ${sub} ${r.printId?`<button class="btn-outline btn-sm" onclick="printLeaveForm('${r.printId}')" style="margin-left:8px;">🖨 Print form</button> <button class="btn-outline btn-sm" onclick="shareLieuWhatsApp('${r.printId}')" style="color:#166534;border-color:#16a34a;">📲 WhatsApp</button> <button class="btn-outline btn-sm" onclick="openLieuChat('${r.printId}')">💬 Chat${r.unread?'<span class="lc-dot">new</span>':(r.msgCount?' ('+r.msgCount+')':'')}</button>`:''}</div>
           </div>`;
         }).join('')}
       </div>`;
@@ -1200,6 +1278,7 @@
     renderOtSubs();
     startMsgWatch();
     setupApprover();
+    startLieuWatch();
     document.getElementById('authOv').style.display='none';
     document.getElementById('main').style.display='';
   }
