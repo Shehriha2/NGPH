@@ -411,6 +411,26 @@
   </div>
 </div>
 
+<!-- ── Refer request ───────────────────────────────────────────────────── -->
+<div id="mRefer" class="mbd">
+  <div class="mbox">
+    <div class="mhd" style="background:linear-gradient(135deg,#7c3aed,#1a4f8b);">
+      <span>↪ Refer request</span>
+      <button onclick="document.getElementById('mRefer').classList.remove('show')"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="mbody">
+      <input type="hidden" id="rfReqId"/>
+      <div id="rfInfo" class="info-box" style="font-size:11px;"></div>
+      <div class="fg"><label class="fl">Refer to *</label><select id="rfWho"></select></div>
+      <div class="fg"><label class="fl">Note (optional)</label><input type="text" id="rfNote" placeholder="e.g. Please approve while I am on leave"/></div>
+    </div>
+    <div class="mft">
+      <button class="btn-outline" onclick="document.getElementById('mRefer').classList.remove('show')">Cancel</button>
+      <button class="btn-green" onclick="confirmRefer()">↪ Refer</button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Vacation Modal ──────────────────────────────────────────────────── -->
 <div id="mVac" class="mbd">
   <div class="mbox">
@@ -632,7 +652,7 @@
     const side=lcSide(r), msgs=Array.isArray(r.messages)?r.messages:[];
     document.getElementById('lcTitle').textContent=side==='staff'?'Messages about your request':'Messages — '+(r.staffName||'');
     document.getElementById('lcInfo').innerHTML='Lieu day '+(r.type==='use'?'consumption':'addition')+' · '+fmtDays(r.days)+' day(s) · '+fd(r.date)+
-      (side==='staff'?'<br>Sent to: '+esc((r.approvers||[]).map(a=>a.name).join(', ')||'—'):'');
+      '<br>Currently with: '+esc((r.approvers||[]).map(a=>a.name).join(', ')||'—')+trailHtml(r);
     const th=document.getElementById('lcThread');
     th.innerHTML=msgs.length?msgs.map(m=>`<div class="lc-msg ${m.from===side?'me':'them'}">${esc(m.text)}<small>${m.from===side?'You':esc(m.name||(m.from==='staff'?'Staff':'Approver'))} · ${esc(new Date(m.at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}</small></div>`).join('')
       :'<div style="color:#94a3b8;font-size:12px;text-align:center;">No messages yet.</div>';
@@ -680,7 +700,7 @@
       let first=true; const seen=new Map();
       onSnapshot(lieuReqColl(),snap=>{
         _apprReqs=[]; let unread=0, fresh=null;
-        snap.forEach(d=>{const r={_id:d.id,...d.data()}; if(!(r.approvers||[]).some(a=>String(a.badge)===String(_badge))) return; _apprReqs.push(r);
+        snap.forEach(d=>{const r={_id:d.id,...d.data()}; if(!(r.approvers||[]).some(a=>String(a.badge)===String(_badge))&&!(r.trail||[]).some(t=>t.type==='referred'&&String(t.byBadge)===String(_badge))) return; _apprReqs.push(r);
           if(r.unreadApprover){ unread++; const last=(r.messages||[]).slice(-1)[0], key=last?.at||''; if(seen.get(r._id)!==key){ if(!first&&last&&last.from==='staff') fresh=last; seen.set(r._id,key); } } });
         _apprReqs.sort((a,b)=>(b.submittedAt||'').localeCompare(a.submittedAt||''));
         renderApprovals(); refreshLieuChat();
@@ -697,28 +717,69 @@
     if(!_apprReqs.length){ el.innerHTML='<span style="color:#94a3b8;font-size:12px;">No requests have been sent to you.</span>'; return; }
     el.innerHTML=_apprReqs.map(r=>{
       const st=r.status||'pending', isUse=r.type==='use', end=r.endDate||r.date;
+      const mine=(r.approvers||[]).some(a=>String(a.badge)===String(_badge));
+      const refTo=!mine?((r.approvers||[]).map(a=>a.name).join(', ')):'';
       const when=(end&&end!==r.date)?fd(r.date)+' – '+fd(end):fd(r.date);
       const chip=st==='approved'?'<span class="chip c-approved">Approved</span>':st==='rejected'?'<span class="chip c-rejected">Rejected</span>':'<span class="chip c-pending">Pending</span>';
       return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:8px;background:#fafafa;">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;">
           <div style="min-width:0;flex:1;">
-            <div style="font-weight:800;font-size:13px;">${esc(r.staffName||'—')} <span style="font-size:10px;color:#64748b;">${esc(r.badge||'')}</span> ${chip}</div>
+            <div style="font-weight:800;font-size:13px;">${esc(r.staffName||'—')} <span style="font-size:10px;color:#64748b;">${esc(r.badge||'')}</span> ${chip}${!mine?' <span class="chip c-vac">Referred to '+esc(refTo)+'</span>':''}</div>
             <div style="font-size:12px;margin-top:3px;">Lieu day ${isUse?'consumption (leave)':'addition'} · <b>${fmtDays(r.days)} day${Number(r.days)===1?'':'s'}</b>${r.halfDay?' (half day '+esc(r.halfPeriod||'AM')+')':''} · ${when}</div>
             <div style="font-size:12px;color:#374151;margin-top:2px;">${esc(r.reason||'—')}${r.note?' — <i>'+esc(r.note)+'</i>':''}</div>
+            ${trailHtml(r)}
             ${st!=='pending'&&r.reviewedBy?`<div style="font-size:10px;color:#94a3b8;margin-top:3px;">${st==='approved'?'Approved':'Rejected'} by ${esc(r.reviewedBy)}${r.reviewNote?' — '+esc(r.reviewNote):''}</div>`:''}
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;">
             <button class="btn-outline btn-sm" onclick="openLieuChat('${r._id}')">💬 Chat${r.unreadApprover?'<span class="lc-dot">new</span>':((r.messages||[]).length?' ('+(r.messages||[]).length+')':'')}</button></div>
-          ${st==='pending'?`<div style="display:flex;gap:6px;flex-shrink:0;">
+          ${st==='pending'&&mine?`<div style="display:flex;gap:6px;flex-shrink:0;">
             <button class="btn-green btn-sm" onclick="approveLieu('${r._id}')">✓ Approve</button>
+            <button class="btn-outline btn-sm" onclick="openRefer('${r._id}')">↪ Refer</button>
             <button class="btn-outline-red btn-sm" onclick="rejectLieu('${r._id}')">✗ Reject</button></div>`:''}
         </div></div>`;
     }).join('');
   }
+  // Track of a request: submitted -> referred -> approved / rejected (visible to the staff member and every approver involved)
+  function trailOf(r){
+    const t=[...(r.trail||[])];
+    if(!t.some(x=>x.type==='submitted')) t.unshift({type:'submitted',by:r.staffName||'',to:(r.approvers||[]).map(a=>a.name).join(', '),at:r.submittedAt||''});
+    return t;
+  }
+  function trailHtml(r){
+    const ic={submitted:'📤',referred:'↪',approved:'✅',rejected:'❌'};
+    const tx=x=>x.type==='submitted'?`Submitted by ${esc(x.by)}${x.to?' → '+esc(x.to):''}`
+      :x.type==='referred'?`${esc(x.by)} referred it to <b>${esc(x.to)}</b>${x.note?' — “'+esc(x.note)+'”':''}`
+      :x.type==='approved'?`Approved by ${esc(x.by)}`:`Rejected by ${esc(x.by)}${x.note?' — “'+esc(x.note)+'”':''}`;
+    return '<div style="margin-top:6px;padding:6px 8px;background:#f1f5f9;border-radius:8px;font-size:11px;color:#334155;"><b>Request track</b>'+
+      trailOf(r).map(x=>`<div style="margin-top:2px;">${ic[x.type]||'•'} ${tx(x)} <span style="color:#94a3b8;">· ${x.at?esc(new Date(x.at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})):''}</span></div>`).join('')+'</div>';
+  }
+  window.openRefer=function(id){
+    const r=_apprReqs.find(x=>x._id===id); if(!r) return;
+    const opts=_approvers.filter(a=>String(a.badge)!==String(r.badge));
+    if(!opts.length){ ss('There is no other charge person / administrator to refer to.',false); return; }
+    document.getElementById('rfReqId').value=id;
+    document.getElementById('rfWho').innerHTML='<option value="">— Select —</option>'+opts.map(a=>`<option value="${esc(a.badge)}">${esc(a.name)} · ${a.role}</option>`).join('');
+    document.getElementById('rfNote').value='';
+    document.getElementById('rfInfo').textContent='Refer the request of '+(r.staffName||'')+' ('+fmtDays(r.days)+' day(s), '+fd(r.date)+'). The approval will move to the person you choose. You will still be able to follow it.';
+    document.getElementById('mRefer').classList.add('show');
+  };
+  window.confirmRefer=async function(){
+    const id=document.getElementById('rfReqId').value, r=_apprReqs.find(x=>x._id===id); if(!r) return;
+    const b=document.getElementById('rfWho').value;
+    if(!b){ ss('Please choose who to refer the request to.',false); return; }
+    const to=_approvers.find(a=>String(a.badge)===String(b)); if(!to) return;
+    const tr={type:'referred',by:meName(),byBadge:_badge,to:to.name,toBadge:to.badge,note:document.getElementById('rfNote').value.trim(),at:new Date().toISOString()};
+    try{
+      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{approvers:[{badge:to.badge,name:to.name,role:to.role}],trail:arrayUnion(tr),unreadApprover:true});
+      r.approvers=[{badge:to.badge,name:to.name,role:to.role}]; r.trail=[...(r.trail||[]),tr];
+      document.getElementById('mRefer').classList.remove('show'); renderApprovals(); ss('Referred to '+to.name+' ✅');
+    }catch(e){ ss('Refer failed: '+(e?.message||e),false); }
+  };
   const meName=()=>[_sess.nameTitle,_sess.name].filter(Boolean).join(' ')||_badge;
   window.approveLieu=async function(id){
     const r=_apprReqs.find(x=>x._id===id); if(!r) return;
     if(!confirm('Approve this request for '+r.staffName+'?\nIt will be '+(r.type==='earn'?'added to':'deducted from')+' their lieu day balance.')) return;
+    const tr={type:'approved',by:meName(),byBadge:_badge,at:new Date().toISOString()};
     try{
       const ref=doc(db,'bcot_overtime_secure',_key(),'lieu_days',String(r.badge));
       const ex=(await getDoc(ref)).data()||{};
@@ -728,16 +789,17 @@
       await setDoc(ref,{badge:r.badge,staffName:ex.staffName||r.staffName,role:ex.role||'',area:ex.area||'',
         startingBalance:Number(ex.startingBalance)||0,history:ex.history||'',startingSet:ex.startingSet||false,
         transactions:[...(ex.transactions||[]),txn]});
-      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{status:'approved',reviewedBy:meName(),reviewedAt:new Date().toISOString(),reviewNote:''});
-      r.status='approved'; r.reviewedBy=meName(); renderApprovals(); ss('Approved ✅ — balance updated.');
+      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{status:'approved',reviewedBy:meName(),reviewedAt:new Date().toISOString(),reviewNote:'',trail:arrayUnion(tr)});
+      r.status='approved'; r.reviewedBy=meName(); r.trail=[...(r.trail||[]),tr]; renderApprovals(); ss('Approved ✅ — balance updated.');
     }catch(e){ss('Approve failed: '+(e?.message||e),false);}
   };
   window.rejectLieu=async function(id){
     const r=_apprReqs.find(x=>x._id===id); if(!r) return;
     const note=prompt('Reason for rejection (optional):'); if(note===null) return;
+    const tr={type:'rejected',by:meName(),byBadge:_badge,note:note.trim(),at:new Date().toISOString()};
     try{
-      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{status:'rejected',reviewedBy:meName(),reviewedAt:new Date().toISOString(),reviewNote:note.trim()});
-      r.status='rejected'; r.reviewedBy=meName(); r.reviewNote=note.trim(); renderApprovals(); ss('Request rejected.');
+      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{status:'rejected',reviewedBy:meName(),reviewedAt:new Date().toISOString(),reviewNote:note.trim(),trail:arrayUnion(tr)});
+      r.status='rejected'; r.reviewedBy=meName(); r.trail=[...(r.trail||[]),tr]; r.reviewNote=note.trim(); renderApprovals(); ss('Request rejected.');
     }catch(e){ss('Reject failed: '+(e?.message||e),false);}
   };
 
@@ -1040,6 +1102,7 @@
     const approvers=selectedApprovers();
     if(!approvers.length){ss('Please choose at least one charge person or administrator for approval.',false);document.getElementById('rAppr').open=true;return;}
     const entry={badge:_badge,staffName:_sess.name||'',type:_reqType,days,date,reason,note,approvers,
+      trail:[{type:'submitted',by:_sess.name||'',byBadge:_badge,to:approvers.map(a=>a.name).join(', '),at:new Date().toISOString()}],
       status:'pending',submittedAt:new Date().toISOString()};
     if(isUse){ entry.endDate=endDate; entry.halfDay=!!half; entry.halfPeriod=halfPeriod; }
     try{
