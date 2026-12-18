@@ -345,6 +345,13 @@
     </div>
     <div class="mbody">
       <div id="mReqDesc" class="info-box"></div>
+      <div class="fg">
+        <label class="fl">Request in</label>
+        <div style="display:flex;gap:16px;font-size:13px;">
+          <label style="cursor:pointer;"><input type="radio" name="rUnit" value="days" checked onchange="setReqUnit()"/> Days</label>
+          <label style="cursor:pointer;"><input type="radio" name="rUnit" value="hours" onchange="setReqUnit()"/> Hours <span style="color:#64748b;font-size:11px;">(8 hours = 1 day)</span></label>
+        </div>
+      </div>
       <div class="fr">
         <div class="fg">
           <label class="fl" id="rDateLbl">Date *</label>
@@ -353,6 +360,10 @@
         <div class="fg" id="rEndWrap" style="display:none;">
           <label class="fl">To date *</label>
           <input type="date" id="rEnd" onchange="updateReqDays()"/>
+        </div>
+        <div class="fg" id="rHoursWrap" style="display:none;">
+          <label class="fl">Hours *</label>
+          <input type="number" id="rHours" min="0.5" step="0.5" placeholder="e.g. 4" oninput="updateReqDays()"/>
         </div>
         <div class="fg" id="rDaysWrap">
           <label class="fl">Days *</label>
@@ -573,7 +584,9 @@
     if(!d) return '—';
     return new Date(d+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
   }
-  function fmtDays(n){ const v=Number(n)||0; return v===Math.floor(v)?String(v):v.toFixed(1); }
+  function fmtDays(n){ const v=Number(n)||0; return String(Math.round(v*1000)/1000); }
+  const HRS_PER_DAY=8;   // 8 hours = 1 day
+  function reqQty(r){ const d=Number(r.days)||0; return r.unit==='hours'?fmtDays(r.hours)+' hr'+(Number(r.hours)===1?'':'s')+' (= '+fmtDays(d)+' day'+(d===1?'':'s')+')':fmtDays(d)+' day'+(d===1?'':'s'); }
   function calcDays(s,e){
     if(!s||!e) return 0;
     const a=new Date(s+'T00:00:00'), b=new Date(e+'T00:00:00');
@@ -651,7 +664,7 @@
     const r=lcFind(_lcId); if(!r) return;
     const side=lcSide(r), msgs=Array.isArray(r.messages)?r.messages:[];
     document.getElementById('lcTitle').textContent=side==='staff'?'Messages about your request':'Messages — '+(r.staffName||'');
-    document.getElementById('lcInfo').innerHTML='Lieu day '+(r.type==='use'?'consumption':'addition')+' · '+fmtDays(r.days)+' day(s) · '+fd(r.date)+
+    document.getElementById('lcInfo').innerHTML='Lieu day '+(r.type==='use'?'consumption':'addition')+' · '+reqQty(r)+' · '+fd(r.date)+
       '<br>Currently with: '+esc((r.approvers||[]).map(a=>a.name).join(', ')||'—')+trailHtml(r);
     const th=document.getElementById('lcThread');
     th.innerHTML=msgs.length?msgs.map(m=>`<div class="lc-msg ${m.from===side?'me':'them'}">${esc(m.text)}<small>${m.from===side?'You':esc(m.name||(m.from==='staff'?'Staff':'Approver'))} · ${esc(new Date(m.at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}</small></div>`).join('')
@@ -725,7 +738,7 @@
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;">
           <div style="min-width:0;flex:1;">
             <div style="font-weight:800;font-size:13px;">${esc(r.staffName||'—')} <span style="font-size:10px;color:#64748b;">${esc(r.badge||'')}</span> ${chip}${!mine?' <span class="chip c-vac">Referred to '+esc(refTo)+'</span>':''}</div>
-            <div style="font-size:12px;margin-top:3px;">Lieu day ${isUse?'consumption (leave)':'addition'} · <b>${fmtDays(r.days)} day${Number(r.days)===1?'':'s'}</b>${r.halfDay?' (half day '+esc(r.halfPeriod||'AM')+')':''} · ${when}</div>
+            <div style="font-size:12px;margin-top:3px;">Lieu day ${isUse?'consumption (leave)':'addition'} · <b>${reqQty(r)}</b>${r.halfDay?' (half day '+esc(r.halfPeriod||'AM')+')':''} · ${when}</div>
             <div style="font-size:12px;color:#374151;margin-top:2px;">${esc(r.reason||'—')}${r.note?' — <i>'+esc(r.note)+'</i>':''}</div>
             ${trailHtml(r)}
             ${st!=='pending'&&r.reviewedBy?`<div style="font-size:10px;color:#94a3b8;margin-top:3px;">${st==='approved'?'Approved':'Rejected'} by ${esc(r.reviewedBy)}${r.reviewNote?' — '+esc(r.reviewNote):''}</div>`:''}
@@ -760,7 +773,7 @@
     document.getElementById('rfReqId').value=id;
     document.getElementById('rfWho').innerHTML='<option value="">— Select —</option>'+opts.map(a=>`<option value="${esc(a.badge)}">${esc(a.name)} · ${a.role}</option>`).join('');
     document.getElementById('rfNote').value='';
-    document.getElementById('rfInfo').textContent='Refer the request of '+(r.staffName||'')+' ('+fmtDays(r.days)+' day(s), '+fd(r.date)+'). The approval will move to the person you choose. You will still be able to follow it.';
+    document.getElementById('rfInfo').textContent='Refer the request of '+(r.staffName||'')+' ('+reqQty(r)+', '+fd(r.date)+'). The approval will move to the person you choose. You will still be able to follow it.';
     document.getElementById('mRefer').classList.add('show');
   };
   window.confirmRefer=async function(){
@@ -784,7 +797,7 @@
       const ref=doc(db,'bcot_overtime_secure',_key(),'lieu_days',String(r.badge));
       const ex=(await getDoc(ref)).data()||{};
       const txn={id:'txn_'+Date.now(),date:r.date,type:r.type==='earn'?'earn':'use',days:Number(r.days),
-        reason:r.reason+((r.endDate&&r.endDate!==r.date)?' ('+r.date+' to '+r.endDate+')':'')+(r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':'')+(r.note?' — '+r.note:'')+' [Staff Request]',
+        reason:r.reason+(r.unit==='hours'?' ('+r.hours+' hrs = '+r.days+' day)':'')+((r.endDate&&r.endDate!==r.date)?' ('+r.date+' to '+r.endDate+')':'')+(r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':'')+(r.note?' — '+r.note:'')+' [Staff Request]',
         by:meName(),createdAt:new Date().toISOString()};
       await setDoc(ref,{badge:r.badge,staffName:ex.staffName||r.staffName,role:ex.role||'',area:ex.area||'',
         startingBalance:Number(ex.startingBalance)||0,history:ex.history||'',startingSet:ex.startingSet||false,
@@ -851,7 +864,7 @@
       catLabel: r.type==='earn'?'Lieu Addition':'Lieu Use',
       catClass: r.type==='earn'?'c-earn':'c-use',
       dates:   (r.endDate&&r.endDate!==r.date)?fd(r.date)+' – '+fd(r.endDate):fd(r.date),
-      info:    fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s')+(r.halfDay?' ('+(r.halfPeriod||'AM')+')':''),
+      info:    reqQty(r)+(r.halfDay?' ('+(r.halfPeriod||'AM')+')':''),
       printId: r._id, unread: !!r.unreadStaff, msgCount: (r.messages||[]).length,
       reviewedBy:r.reviewedBy||'',
       reason:  r.reason||'—',
@@ -974,6 +987,7 @@
     document.getElementById('rEnd').value   =today();
     document.getElementById('rDays').value  ='';
     document.getElementById('rHalf').checked=false;
+    document.querySelector('input[name="rUnit"][value="days"]').checked=true; document.getElementById('rHours').value='';
     document.getElementById('rDateLbl').textContent=isEarn?'Date *':'From date *';
     document.getElementById('rEndWrap').style.display=isEarn?'none':'';
     document.getElementById('rDays').readOnly=!isEarn;
@@ -981,6 +995,7 @@
     updateReqDays();
     document.getElementById('rReason').value='';
     document.getElementById('rNote').value  ='';
+    setReqUnit();
     renderApprovers();
     document.getElementById('mReq').classList.add('show');
     setTimeout(()=>document.getElementById('rDays').focus(),120);
@@ -1002,7 +1017,23 @@
     return [...document.querySelectorAll('.rApprChk:checked')].map(c=>_approvers[Number(c.value)]).filter(Boolean);
   }
 
+  const reqUnit=()=>document.querySelector('input[name="rUnit"]:checked')?.value||'days';
+  window.setReqUnit=function(){
+    const hrs=reqUnit()==='hours', isUse=_reqType==='use';
+    document.getElementById('rHoursWrap').style.display=hrs?'':'none';
+    document.getElementById('rDateLbl').textContent=(isUse&&!hrs)?'From date *':'Date *';
+    document.getElementById('rEndWrap').style.display=(isUse&&!hrs)?'':'none';
+    document.getElementById('rDays').readOnly=hrs||isUse;
+    document.getElementById('rDays').style.background=(hrs||isUse)?'#eef2f7':'';
+    if(hrs){ document.getElementById('rHalfWrap').style.display='none'; document.getElementById('rHalf').checked=false; }
+    updateReqDays();
+  };
   window.updateReqDays=function(){
+    if(reqUnit()==='hours'){
+      const h=parseFloat(document.getElementById('rHours').value);
+      document.getElementById('rDays').value=h>0?fmtDays(h/HRS_PER_DAY):'';
+      return;
+    }
     if(_reqType!=='use') return;
     const s=document.getElementById('rDate').value, e=document.getElementById('rEnd').value;
     const single=!!s&&s===e;
@@ -1028,7 +1059,7 @@
       `Status: ${st}`,`Name: ${r.staffName||_sess?.name||''}`,`Badge: ${r.badge||_badge}`,
       [si.position,si.area].filter(Boolean).length?`Position/Area: ${[si.position,si.area].filter(Boolean).join(' — ')}`:null,
       `${isUse?'Date(s)':'Date'}: ${when}`,
-      `Days: ${fmtDays(r.days)}${r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':''}`,
+      `${r.unit==='hours'?'Hours':'Days'}: ${r.unit==='hours'?fmtDays(r.hours)+' hrs (= '+fmtDays(r.days)+' day)':fmtDays(r.days)}${r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':''}`,
       `Reason: ${r.reason||'—'}`,r.note?`Notes: ${r.note}`:null,
       (r.approvers&&r.approvers.length)?`For approval by: ${r.approvers.map(a=>a.name).join(', ')}`:null,
       `Submitted: ${r.submittedAt?new Date(r.submittedAt).toLocaleDateString('en-GB'):'—'}`].filter(x=>x!==null).join('\n');
@@ -1068,7 +1099,7 @@
       ${row('Staff name',esc(r.staffName||_sess?.name||''))}${row('Badge no.',esc(r.badge||_badge))}
       ${row('Position / Area',esc([si.position,si.area].filter(Boolean).join(' — ')||'—'))}
       ${isUse?row('From',esc(fd(r.date)))+row('To',esc(fd(end))):row('Date',esc(fd(r.date)))}
-      ${row('Number of days',fmtDays(r.days)+' day'+(Number(r.days)===1?'':'s'))}${isUse?row('Type',period):''}
+      ${row(r.unit==='hours'?'Hours requested':'Number of days',reqQty(r))}${isUse?row('Type',period):''}
       ${(r.approvers&&r.approvers.length)?row('For approval by',esc(r.approvers.map(a=>a.name+' ('+a.role+')').join(', '))):''}
       ${row('Reason',esc(r.reason||'—'))}${r.note?row('Notes',esc(r.note)):''}
       ${row('Submitted on',esc(r.submittedAt?new Date(r.submittedAt).toLocaleString('en-GB'):'—'))}
@@ -1089,21 +1120,24 @@
   window.submitReq=async function(){
     const date  =document.getElementById('rDate').value;
     const isUse =_reqType==='use';
-    const endDate=isUse?document.getElementById('rEnd').value:date;
-    const half  =isUse&&document.getElementById('rHalf').checked&&date&&date===endDate;
+    const byHours=reqUnit()==='hours';
+    const hours =byHours?parseFloat(document.getElementById('rHours').value):0;
+    const endDate=(isUse&&!byHours)?document.getElementById('rEnd').value:date;
+    const half  =isUse&&!byHours&&document.getElementById('rHalf').checked&&date&&date===endDate;
     const halfPeriod=half?(document.querySelector('input[name="rHalfP"]:checked')?.value||'AM'):'';
-    const days  =isUse?(half?0.5:calcDays(date,endDate)):parseFloat(document.getElementById('rDays').value);
+    const days  =byHours?(hours>0?Math.round(hours/HRS_PER_DAY*1000)/1000:0):(isUse?(half?0.5:calcDays(date,endDate)):parseFloat(document.getElementById('rDays').value));
     const reason=document.getElementById('rReason').value.trim();
     const note  =document.getElementById('rNote').value.trim();
     if(!date)       {ss('Please select a date.',false);return;}
     if(isUse&&(!endDate||endDate<date)){ss('The To date must be on or after the From date.',false);return;}
-    if(!days||days<=0){ss('Enter a valid number of days.',false);return;}
+    if(!days||days<=0){ss(byHours?'Enter a valid number of hours.':'Enter a valid number of days.',false);return;}
     if(!reason)     {ss('Reason is required.',false);return;}
     const approvers=selectedApprovers();
     if(!approvers.length){ss('Please choose at least one charge person or administrator for approval.',false);document.getElementById('rAppr').open=true;return;}
     const entry={badge:_badge,staffName:_sess.name||'',type:_reqType,days,date,reason,note,approvers,
       trail:[{type:'submitted',by:_sess.name||'',byBadge:_badge,to:approvers.map(a=>a.name).join(', '),at:new Date().toISOString()}],
       status:'pending',submittedAt:new Date().toISOString()};
+    if(byHours){ entry.unit='hours'; entry.hours=hours; }
     if(isUse){ entry.endDate=endDate; entry.halfDay=!!half; entry.halfPeriod=halfPeriod; }
     try{
       const ref=await addDoc(lieuReqColl(),entry);
