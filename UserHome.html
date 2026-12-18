@@ -254,6 +254,7 @@
     </div>
     <div class="topbar-right">
       <span class="topbar-name" id="topbarName"></span>
+      <button id="mainBtn" class="btn-ghost btn-sm" style="display:none;" onclick="window.location.href='index.html'">🗓 Main page</button>
       <button id="precBtn" class="btn-ghost btn-sm" style="display:none;"
         onclick="window.location.href='Preceptor.html'"><svg class="icon"><use href="#i-mortarboard"/></svg> Preceptorship</button>
       <button id="bcBtn" class="btn-ghost btn-sm" style="display:none;"
@@ -305,6 +306,12 @@
           <div class="action-desc">Request to be assigned a specific duty in a particular area</div>
         </div>
       </div>
+    </div>
+
+    <!-- Requests sent to me for approval (charge persons / administrators) -->
+    <div class="card" id="apprCard" style="display:none;">
+      <div class="card-title">Requests for My Approval <span id="apprBadge" class="chip c-pending" style="display:none;margin-left:6px;"></span></div>
+      <div id="apprList"></div>
     </div>
 
     <!-- Overtime submissions status -->
@@ -484,7 +491,7 @@
 <script src="js/notify.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, collection, doc, getDoc, getDocs, addDoc, query, where, onSnapshot }
+  import { getFirestore, collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, query, where, onSnapshot }
     from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const app = initializeApp({
@@ -588,6 +595,74 @@
   }
 
   // ── Overtime submissions: review status + new messages ───────────────────
+  // ── Requests sent to me for approval (admin / charge person) ──────────────
+  let _apprReqs=[];
+  const isApprover=()=>_sess&&(_sess.app_role==='admin'||_sess.app_role==='charge');
+  async function setupApprover(){
+    if(!isApprover()) return;
+    document.getElementById('mainBtn').style.display='';
+    document.getElementById('apprCard').style.display='';
+    await loadApprovals();
+  }
+  async function loadApprovals(){
+    const el=document.getElementById('apprList');
+    try{
+      const snap=await getDocs(lieuReqColl());
+      _apprReqs=[]; snap.forEach(d=>{const r={_id:d.id,...d.data()}; if((r.approvers||[]).some(a=>String(a.badge)===String(_badge))) _apprReqs.push(r);});
+      _apprReqs.sort((a,b)=>(b.submittedAt||'').localeCompare(a.submittedAt||''));
+      renderApprovals();
+    }catch(e){ el.innerHTML='<span style="color:#dc2626;font-size:12px;">Could not load requests: '+esc(e?.message||e)+'</span>'; }
+  }
+  function renderApprovals(){
+    const el=document.getElementById('apprList');
+    const pend=_apprReqs.filter(r=>(r.status||'pending')==='pending');
+    const badge=document.getElementById('apprBadge');
+    badge.style.display=pend.length?'':'none'; badge.textContent=pend.length+' pending';
+    if(!_apprReqs.length){ el.innerHTML='<span style="color:#94a3b8;font-size:12px;">No requests have been sent to you.</span>'; return; }
+    el.innerHTML=_apprReqs.map(r=>{
+      const st=r.status||'pending', isUse=r.type==='use', end=r.endDate||r.date;
+      const when=(end&&end!==r.date)?fd(r.date)+' – '+fd(end):fd(r.date);
+      const chip=st==='approved'?'<span class="chip c-approved">Approved</span>':st==='rejected'?'<span class="chip c-rejected">Rejected</span>':'<span class="chip c-pending">Pending</span>';
+      return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:8px;background:#fafafa;">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:800;font-size:13px;">${esc(r.staffName||'—')} <span style="font-size:10px;color:#64748b;">${esc(r.badge||'')}</span> ${chip}</div>
+            <div style="font-size:12px;margin-top:3px;">Lieu day ${isUse?'consumption (leave)':'addition'} · <b>${fmtDays(r.days)} day${Number(r.days)===1?'':'s'}</b>${r.halfDay?' (half day '+esc(r.halfPeriod||'AM')+')':''} · ${when}</div>
+            <div style="font-size:12px;color:#374151;margin-top:2px;">${esc(r.reason||'—')}${r.note?' — <i>'+esc(r.note)+'</i>':''}</div>
+            ${st!=='pending'&&r.reviewedBy?`<div style="font-size:10px;color:#94a3b8;margin-top:3px;">${st==='approved'?'Approved':'Rejected'} by ${esc(r.reviewedBy)}${r.reviewNote?' — '+esc(r.reviewNote):''}</div>`:''}
+          </div>
+          ${st==='pending'?`<div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn-green btn-sm" onclick="approveLieu('${r._id}')">✓ Approve</button>
+            <button class="btn-outline-red btn-sm" onclick="rejectLieu('${r._id}')">✗ Reject</button></div>`:''}
+        </div></div>`;
+    }).join('');
+  }
+  const meName=()=>[_sess.nameTitle,_sess.name].filter(Boolean).join(' ')||_badge;
+  window.approveLieu=async function(id){
+    const r=_apprReqs.find(x=>x._id===id); if(!r) return;
+    if(!confirm('Approve this request for '+r.staffName+'?\nIt will be '+(r.type==='earn'?'added to':'deducted from')+' their lieu day balance.')) return;
+    try{
+      const ref=doc(db,'bcot_overtime_secure',_key(),'lieu_days',String(r.badge));
+      const ex=(await getDoc(ref)).data()||{};
+      const txn={id:'txn_'+Date.now(),date:r.date,type:r.type==='earn'?'earn':'use',days:Number(r.days),
+        reason:r.reason+((r.endDate&&r.endDate!==r.date)?' ('+r.date+' to '+r.endDate+')':'')+(r.halfDay?' (half day '+(r.halfPeriod||'AM')+')':'')+(r.note?' — '+r.note:'')+' [Staff Request]',
+        by:meName(),createdAt:new Date().toISOString()};
+      await setDoc(ref,{badge:r.badge,staffName:ex.staffName||r.staffName,role:ex.role||'',area:ex.area||'',
+        startingBalance:Number(ex.startingBalance)||0,history:ex.history||'',startingSet:ex.startingSet||false,
+        transactions:[...(ex.transactions||[]),txn]});
+      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{status:'approved',reviewedBy:meName(),reviewedAt:new Date().toISOString(),reviewNote:''});
+      r.status='approved'; r.reviewedBy=meName(); renderApprovals(); ss('Approved ✅ — balance updated.');
+    }catch(e){ss('Approve failed: '+(e?.message||e),false);}
+  };
+  window.rejectLieu=async function(id){
+    const r=_apprReqs.find(x=>x._id===id); if(!r) return;
+    const note=prompt('Reason for rejection (optional):'); if(note===null) return;
+    try{
+      await updateDoc(doc(db,'bcot_overtime_secure',_key(),'lieu_requests',id),{status:'rejected',reviewedBy:meName(),reviewedAt:new Date().toISOString(),reviewNote:note.trim()});
+      r.status='rejected'; r.reviewedBy=meName(); r.reviewNote=note.trim(); renderApprovals(); ss('Request rejected.');
+    }catch(e){ss('Reject failed: '+(e?.message||e),false);}
+  };
+
   // Live watch for new admin messages: notification + unread count on the tab/app icon
   function startMsgWatch(){
     if(!window.BCOT_NOTIFY||!_badge) return;
@@ -1104,7 +1179,6 @@
     try{
       const s=JSON.parse(localStorage.getItem('BCOT_AUTH_SESSION_V1')||'{}');
       if(!s.ts||Date.now()-s.ts>43200000){window.location.href='index.html';return;}
-      if(s.app_role==='admin'||s.app_role==='charge'){window.location.href='index.html';return;}
       _sess=s;
     }catch{window.location.href='index.html';return;}
 
@@ -1125,6 +1199,7 @@
     renderRequests();
     renderOtSubs();
     startMsgWatch();
+    setupApprover();
     document.getElementById('authOv').style.display='none';
     document.getElementById('main').style.display='';
   }
