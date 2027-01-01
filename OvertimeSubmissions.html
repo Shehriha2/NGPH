@@ -84,7 +84,7 @@
     <input type="number" id="hpdInput" min="0" step="0.5" value="8" style="width:56px"/>
     <input type="text" id="searchBox" placeholder="Name or badge…" style="min-width:150px;"/>
     <select id="statusFilter">
-      <option value="">All</option><option value="open">Not reviewed</option><option value="done">Reviewed</option>
+      <option value="">All</option><option value="open">Not reviewed</option><option value="done">Reviewed</option><option value="remain">Remaining OT (beyond cap)</option>
     </select>
     <button onclick="loadAll()">↻ Refresh</button>
     <button class="btn-green" id="saveAllBtn" onclick="saveAllDirty()">💾 Save all changes</button>
@@ -321,6 +321,7 @@
       if (q && !(String(r.badge || '').toLowerCase().includes(q) || String(r.staffName || '').toLowerCase().includes(q))) return false;
       if (st === 'open' && r._s.reviewed && !r._dirty) return false;
       if (st === 'done' && !(r._s.reviewed && !r._dirty)) return false;
+      if (st === 'remain' && !(n(calc(r).remaining) > 0.0001)) return false;
       return true;
     });
   }
