@@ -31,6 +31,7 @@
     tr.dirty td{background:#fffbeb;}
     tr.done td.st{color:var(--green);font-weight:700;}
     td input.num{width:62px;text-align:center;padding:4px;}
+    td input.num.tgt{width:76px;}
     td input.note{width:140px;padding:4px;}
     td.rem{max-width:170px;text-align:left;font-size:11px;color:#475569;}
     .bad{outline:2px solid #fca5a5;background:#fef2f2;}
@@ -295,7 +296,7 @@
       <td>${r.shifts12 || 0} / ${r.shifts9 || 0} / ${r.shifts8 || 0}</td>
       <td>${fmt(n(r.extensionHours))}${(r.extensionEntries || []).length ? ` <button class="chatbtn" data-act="ext" type="button" title="${esc((r.extensionEntries).map(e => e.date + ': ' + e.hours + 'h').join('\n'))}" style="background:#7c3aed;">ⓘ ${(r.extensionEntries).length}</button>` : ''}</td>
       <td><b>${fmt(c.total)}</b></td>
-      <td><input class="num ${s.target === '' ? 'bad' : ''}" type="number" min="0" step="0.5" data-f="target" value="${esc(s.target)}" placeholder="?"/></td>
+      <td><input class="num tgt ${s.target === '' ? 'bad' : ''}" type="text" inputmode="decimal" autocomplete="off" data-f="target" value="${esc(s.target)}" placeholder="?"/></td>
       <td>${dash(c.excess)}</td>
       <td><input class="num" type="number" min="0" step="0.5" data-f="regular" value="${s.regular != null && !s.regularAuto ? s.regular : ''}" placeholder="${c.auto == null ? '' : fmt(c.auto)}" title="Leave empty for automatic (excess up to the cap)"/></td>
       <td>${dash(c.remaining)}</td>
@@ -368,7 +369,7 @@
     const v = e.target;
     if (f === 'note') r._s.note = v.value;
     else if (f === 'accepted') r._s.accepted = v.checked;
-    else if (f === 'target') r._s.target = v.value === '' ? '' : n(v.value);
+    else if (f === 'target') r._s.target = v.value.replace(/[^0-9.]/g, '');   // plain text box: digits and one decimal point, kept exactly as typed
     else if (f === 'regular'){ if (v.value === '') { r._s.regular = null; r._s.regularAuto = true; } else { r._s.regular = n(v.value); r._s.regularAuto = false; } }
     else r._s[f] = n(v.value);
     r._dirty = true;
