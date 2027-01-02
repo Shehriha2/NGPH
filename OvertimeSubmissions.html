@@ -89,6 +89,7 @@
     <button onclick="loadAll()">↻ Refresh</button>
     <button class="btn-green" id="saveAllBtn" onclick="saveAllDirty()">💾 Save all changes</button>
     <button class="btn-teal" onclick="exportExcel()">📊 Export Excel</button>
+    <button class="btn-teal" onclick="exportAllToAdjustments()" title="Send every reviewed row to the OT Adjustment page" style="background:#7c3aed;">⇪ Export all to OT Adjustments</button>
     <button class="btn-ghost" onclick="window.print()">🖨 Print</button>
     <a href="index.html" style="text-decoration:none;margin-left:auto;"><button type="button" class="btn-ghost">← Back to Rota</button></a>
   </div>
@@ -310,6 +311,7 @@
       <td class="no-print"><button class="chatbtn" data-act="chat" type="button" title="Messages with ${esc(r.staffName)}">💬${r.unreadAdmin ? '<span class="dot">new</span>' : (Array.isArray(r.messages) && r.messages.length ? `<span class="dot" style="background:#64748b;">${r.messages.length}</span>` : '')}</button>
         <button class="chatbtn" data-act="history" type="button" title="Pending history of ${esc(r.staffName)}" style="background:#0f766e;">📜</button></td>
       <td class="no-print"><button data-act="save" type="button" ${r._dirty ? '' : 'disabled'}>Save</button>
+        <button data-act="adj" type="button" title="${r.adjExportedAt ? 'Exported to OT Adjustments ' + esc(dt(r.adjExportedAt)) + ' — click to update' : 'Export this row to OT Adjustments'}" style="background:${r.adjExportedAt ? '#16a34a' : '#7c3aed'};">${r.adjExportedAt ? '✓⇪' : '⇪'}</button>
         <button data-act="del" type="button" title="Delete this submission (moved to the Deleted tab)" style="background:#b91c1c;">🗑</button></td>
     </tr>`;
   }
@@ -386,7 +388,7 @@
   document.getElementById('tbody').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const r = byId(b.closest('tr[data-id]').dataset.id); if (!r) return;
-    if (b.dataset.act === 'save') saveRow(r); else if (b.dataset.act === 'chat') openChat(r); else if (b.dataset.act === 'history') openHistory(r); else if (b.dataset.act === 'del') deleteSubmission(r); else if (b.dataset.act === 'ext') openExt(r);
+    if (b.dataset.act === 'save') saveRow(r); else if (b.dataset.act === 'chat') openChat(r); else if (b.dataset.act === 'history') openHistory(r); else if (b.dataset.act === 'del') deleteSubmission(r); else if (b.dataset.act === 'adj') exportRowToAdj(r); else if (b.dataset.act === 'ext') openExt(r);
   });
   ['searchBox','statusFilter'].forEach(id => document.getElementById(id).addEventListener('input', render));
   document.getElementById('monthSel').addEventListener('change', loadAll);
@@ -492,6 +494,48 @@
   document.getElementById('chatModal').addEventListener('click', e => { if (e.target.id === 'chatModal') window.closeChat(); });
 
   // ── Soft delete (kept in the "Deleted by administrator" tab) ──────────────
+  // ── Export to the OT Adjustment page ───────────────────────────────────────
+  // Each reviewed row becomes up to two adjustment records (fixed ids, so exporting again updates instead of duplicating):
+  //   Regular      = regular OT hours of the month
+  //   Business OT  = hours compensated from the pending balance as BCOT
+  const adjRef = id => doc(db, ...base('ot_adjustments', id));
+  function adjEntries(r){
+    const c = calc(r), s = r._s, label = `${MONTHS[r.month-1]} ${r.year}`;
+    const common = { badge: String(r.badge), staffName: r.staffName || '', role: r.role || '', area: r.area || '', month: r.month, year: r.year,
+      remarks: 'From Overtime Submissions', submittedBy: who(), submittedAt: new Date().toISOString(), sourceSubmission: r._id };
+    const out = [];
+    if (n(c.regular) > 0) out.push({ id: `sub_${r._id}_regular`, ...common, additionalHours: n(c.regular), otType: 'Regular',
+      notes: `Overtime submission ${label}: total ${fmt(c.total)} hrs, target ${fmt(c.target)} hrs — regular OT` });
+    if (n(s.other) > 0) out.push({ id: `sub_${r._id}_bcot`, ...common, additionalHours: n(s.other), otType: 'Business OT',
+      notes: `Overtime submission ${label}: compensated from pending hours as Business OT` });
+    return out;
+  }
+  async function writeAdj(r){
+    const list = adjEntries(r);
+    for (const e of list){ const { id, ...data } = e; await setDoc(adjRef(id), data); }
+    const at = new Date().toISOString();
+    await setDoc(subRef(r._id), { adjExportedAt: at }, { merge: true }); r.adjExportedAt = at;
+    return list.length;
+  }
+  const exportable = r => r._s.reviewed && !r._dirty && !calc(r).err;
+  async function exportRowToAdj(r){
+    if (!exportable(r)){ ss('Review and save this row first (no errors), then export it.', false); return; }
+    const list = adjEntries(r);
+    if (!list.length){ ss('Nothing to export: this row has no regular OT and no Business OT hours.', false); return; }
+    if (r.adjExportedAt && !confirm('This row was already exported. Update its records in OT Adjustments?')) return;
+    try { const k = await writeAdj(r); ss(`Exported ${k} record${k > 1 ? 's' : ''} to OT Adjustments ✅`); render(); }
+    catch(e){ console.error(e); ss('Export failed: ' + (e?.message || e), false); }
+  }
+  window.exportAllToAdjustments = async function(){
+    const rows = _rows.filter(exportable).filter(r => adjEntries(r).length);
+    const skipped = _rows.length - rows.length;
+    if (!rows.length){ ss('No reviewed rows with regular OT or Business OT hours to export.', false); return; }
+    if (!confirm(`Export ${rows.length} row${rows.length > 1 ? 's' : ''} to OT Adjustments for ${MONTHS[curM()-1]} ${curY()}?${skipped ? `\n(${skipped} row${skipped > 1 ? 's are' : ' is'} skipped: not reviewed/saved, or no hours.)` : ''}\nRows already exported are updated, not duplicated.`)) return;
+    let ok = 0, fail = 0;
+    for (const r of rows){ try { await writeAdj(r); ok++; } catch(e){ console.error(e); fail++; } }
+    render(); ss(fail ? `Exported ${ok}, failed ${fail}.` : `Exported ${ok} row${ok > 1 ? 's' : ''} to OT Adjustments ✅`, !fail);
+  };
+
   const who = () => _sess?.name || _sess?.badge || 'admin';
   const dt = iso => { try { return new Date(iso).toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }); } catch { return ''; } };
 
