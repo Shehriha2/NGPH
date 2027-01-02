@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Overtime Submission — User Manual</title>
+<style>
+  :root{--navy:#1a4f8b;--teal:#0f766e;--green:#16a34a;--amber:#d97706;--red:#dc2626;--bg:#eef2f7;--ink:#0f172a;--mut:#64748b;--line:#dbe3ee;}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;}
+  .page{max-width:900px;margin:0 auto;background:#fff;padding:34px 40px;}
+  .cover{background:linear-gradient(135deg,var(--navy),var(--teal));color:#fff;border-radius:18px;padding:40px 34px;margin-bottom:26px;}
+  .cover h1{font-size:30px;margin-bottom:6px} .cover p{opacity:.9;font-size:14px}
+  .cover .tag{display:inline-block;background:rgba(255,255,255,.18);border-radius:20px;padding:4px 14px;font-size:12px;font-weight:700;margin-bottom:14px}
+  h2{font-size:20px;color:var(--navy);margin:30px 0 10px;display:flex;align-items:center;gap:10px}
+  h2 .n{background:var(--navy);color:#fff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+  h3{font-size:14px;color:var(--teal);margin:14px 0 6px}
+  p,li{font-size:13.5px} ul,ol{padding-left:22px;margin:6px 0}
+  .tip{background:#ecfdf5;border:1px solid #86efac;border-radius:10px;padding:10px 14px;font-size:13px;margin:12px 0;color:#14532d}
+  .warn{background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 14px;font-size:13px;margin:12px 0;color:#78350f}
+  .note{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:13px;margin:12px 0;color:#1e3a8a}
+  /* infographic flow */
+  .flow{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+  .step{flex:1 1 130px;background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:14px 10px;text-align:center;position:relative}
+  .step .ic{font-size:30px} .step b{display:block;font-size:13px;margin-top:4px;color:var(--navy)} .step span{font-size:11.5px;color:var(--mut)}
+  .step .no{position:absolute;top:-10px;left:-6px;background:var(--amber);color:#fff;width:24px;height:24px;border-radius:50%;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  .step:not(:last-child)::after{content:"➜";position:absolute;right:-14px;top:42%;color:var(--navy);font-size:16px;z-index:2}
+  /* mock screens */
+  .shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#f3f6fb;margin:12px 0;box-shadow:0 4px 18px rgba(15,23,42,.08)}
+  .shot .bar{background:linear-gradient(135deg,var(--navy),var(--teal));color:#fff;padding:9px 14px;font-weight:800;font-size:13px;display:flex;justify-content:space-between}
+  .shot .body{padding:14px}
+  .cap{font-size:11.5px;color:var(--mut);text-align:center;margin:-4px 0 12px;font-style:italic}
+  .f{margin-bottom:9px} .f label{display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:3px}
+  .in{border:1px solid #cbd5e1;border-radius:7px;background:#fff;padding:6px 10px;font-size:12.5px;min-height:30px}
+  .in.ro{background:#eef2f7;font-weight:800}
+  .row{display:flex;gap:10px} .row>*{flex:1}
+  .btn{display:inline-block;border-radius:8px;padding:7px 14px;font-size:12px;font-weight:800;color:#fff}
+  .g{background:var(--green)} .n2{background:var(--navy)} .t{background:var(--teal)} .o{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+  .hl{outline:3px solid #f59e0b;outline-offset:2px;border-radius:8px;position:relative}
+  .badge{position:absolute;top:-12px;right:-10px;background:#f59e0b;color:#fff;width:24px;height:24px;border-radius:50%;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;z-index:3}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}
+  .ac{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center;font-size:11.5px}
+  .ac b{display:block;font-size:12.5px;margin-top:3px;color:var(--ink)}
+  .modal{background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.2);max-width:420px;margin:0 auto;overflow:hidden}
+  .modal .mh{background:linear-gradient(135deg,var(--navy),var(--teal));color:#fff;padding:9px 14px;font-weight:800;font-size:13px;display:flex;justify-content:space-between}
+  .chip{display:inline-block;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:800}
+  .ok{background:#dcfce7;color:#166534} .wait{background:#fef3c7;color:#92400e}
+  table.t2{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}
+  table.t2 th{background:#f1f5f9;text-align:left;padding:7px 9px;font-size:11px;color:#475569;text-transform:uppercase}
+  table.t2 td{padding:7px 9px;border-top:1px solid var(--line)}
+  .eq{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;margin:14px 0;font-weight:800}
+  .eq .b{background:#f1f5f9;border:1px solid var(--line);border-radius:10px;padding:8px 12px;text-align:center;font-size:12.5px}
+  .eq .b small{display:block;font-weight:400;font-size:10.5px;color:var(--mut)}
+  .eq .op{font-size:20px;color:var(--navy)}
+  .bar2{display:flex;height:34px;border-radius:9px;overflow:hidden;margin:10px 0;font-size:11px;font-weight:800;color:#fff}
+  .bar2 div{display:flex;align-items:center;justify-content:center;text-align:center}
+  .foot{margin-top:30px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;color:var(--mut);text-align:center}
+  .printbtn{position:fixed;right:16px;bottom:16px;background:var(--navy);color:#fff;border:none;border-radius:10px;padding:11px 18px;font-weight:800;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+  @media(max-width:640px){.page{padding:18px 14px}.step:not(:last-child)::after{display:none}}
+  @media print{body{background:#fff}.page{max-width:none;padding:0}.printbtn{display:none}h2{break-after:avoid}.shot,.modal,.tip,.warn,.note,.flow{break-inside:avoid}.cover{-webkit-print-color-adjust:exact;print-color-adjust:exact}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<button class="printbtn" onclick="window.print()">🖨 Print / Save as PDF</button>
+<div class="page">
+
+<div class="cover">
+  <span class="tag">KAMC-WR · Pharmaceutical Care</span>
+  <h1>How to Submit Your Overtime</h1>
+  <p>Step-by-step guide with pictures — including how to add <b>approved extension hours</b> and your <b>pending hours (adjustments)</b>.</p>
+</div>
+
+<h2><span class="n">★</span> At a glance</h2>
+<div class="flow">
+  <div class="step"><div class="no">1</div><div class="ic">🏠</div><b>My Portal</b><span>Sign in and tap <i>Submit Overtime</i></span></div>
+  <div class="step"><div class="no">2</div><div class="ic">📅</div><b>Pick the month</b><span>Month &amp; year of the overtime</span></div>
+  <div class="step"><div class="no">3</div><div class="ic">🔢</div><b>Enter shifts</b><span>How many 12h, 9h and 8h shifts</span></div>
+  <div class="step"><div class="no">4</div><div class="ic">➕</div><b>Add extensions</b><span>Date + hours of each approved extension</span></div>
+  <div class="step"><div class="no">5</div><div class="ic">⏳</div><b>Pending hours</b><span>Your starting balance (first time only)</span></div>
+  <div class="step"><div class="no">6</div><div class="ic">✅</div><b>Submit</b><span>Then follow the status &amp; chat</span></div>
+</div>
+
+<div class="note"><b>Total hours</b> = (12-hour shifts × 12) + (9-hour shifts × 9) + (8-hour shifts × 8) + <b>approved extension hours</b>.<br>
+<b>Pending hours for compensation are NOT part of the total.</b></div>
+
+<h2><span class="n">1</span> Open “Submit Overtime”</h2>
+<p>Sign in (tick the <b>Service Agreement</b> box first). On <b>My Portal</b>, under <i>Submit a Request</i>, tap the <b>Submit Overtime</b> card.</p>
+<div class="shot"><div class="bar"><span>My Portal</span><span>KAMC-WR · Pharmaceutical Care</span></div>
+<div class="body"><div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:8px">SUBMIT A REQUEST</div>
+<div class="cards">
+  <div class="ac">📆<b>Lieu Day Addition</b></div><div class="ac">📆<b>Lieu Day Consumption</b></div>
+  <div class="ac">🏖<b>Vacation Plan</b></div><div class="ac">📋<b>Duty Request</b></div>
+  <div class="ac hl" style="background:#fffbeb"><span class="badge">1</span>⏱<b>Submit Overtime</b></div>
+</div></div></div>
+<div class="cap">Figure 1 — The “Submit Overtime” card in My Portal</div>
+
+<h2><span class="n">2</span> Choose the month and year</h2>
+<p>The page opens on the right month automatically: <b>during the first 5 days of a month it shows last month</b>, otherwise the current month. You can change it if needed.</p>
+<div class="shot"><div class="bar"><span>Submit Overtime</span><span>← Back</span></div>
+<div class="body">
+<div class="row"><div class="f hl"><span class="badge">2</span><label>Month *</label><div class="in">November</div></div><div class="f"><label>Year *</label><div class="in">2026</div></div></div>
+</div></div>
+<div class="cap">Figure 2 — Month and year</div>
+<div class="tip">💡 If you already submitted this month, the form loads your previous entry and the button changes to <b>Update Submission</b>.</div>
+
+<h2><span class="n">3</span> Enter the shifts you worked</h2>
+<p>Type <b>how many times</b> you worked each shift type. The <b>Total hours</b> box fills itself — you cannot type in it.</p>
+<div class="shot"><div class="bar"><span>Submit Overtime</span><span></span></div>
+<div class="body">
+<div class="f"><label>Total hours worked during the month</label><div class="in ro">215</div></div>
+<div class="row">
+ <div class="f hl"><span class="badge">3</span><label>12-hour shifts — times worked</label><div class="in">12</div></div>
+ <div class="f"><label>9-hour shifts — times worked</label><div class="in">3</div></div>
+ <div class="f"><label>8-hour shifts — times worked</label><div class="in">5</div></div>
+</div>
+<div style="font-size:11.5px;color:#0f766e;font-weight:700">Total = 144 + 27 + 40 + 4 (extensions) = 215 hrs</div>
+</div></div>
+<div class="cap">Figure 3 — Example: 12 × 12h, 3 × 9h, 5 × 8h plus 4 hours of extensions</div>
+
+<h2><span class="n">4</span> Add the <i>approved extension hours</i></h2>
+<p>Extensions are the extra hours you stayed beyond your shift <b>and that were approved</b>. Add <b>each extension separately</b>:</p>
+<ol>
+  <li>Tap <b>＋ Add / view extensions</b> (next to <i>Approved extension hours</i>).</li>
+  <li>Pick the <b>date</b> and type the <b>hours</b> (for example 2 or 1.5).</li>
+  <li>Tap <b>＋ Add extension</b>. Repeat for every extension.</li>
+  <li>Tap <b>Done</b>. The hours are summed into the <i>Approved extension hours</i> box and into the total.</li>
+</ol>
+<div class="row" style="align-items:flex-start;gap:14px">
+ <div style="flex:1">
+  <div class="shot"><div class="bar"><span>Submit Overtime</span><span></span></div><div class="body">
+   <div class="f"><label>Approved extension hours — Total (auto-summed)</label><div class="in ro">4</div><div style="font-size:11px;color:#64748b;margin:3px 0 6px">2 extensions = 4 hrs</div>
+   <div class="hl" style="display:inline-block"><span class="badge">4</span><span class="btn o">＋ Add / view extensions</span></div></div>
+  </div></div><div class="cap">Figure 4a — Open the extensions window</div>
+ </div>
+ <div style="flex:1">
+  <div class="modal"><div class="mh"><span>Approved Extension Hours</span><span>✕</span></div>
+   <div style="padding:12px">
+    <div class="row"><div class="f"><label>Date *</label><div class="in">04 Nov 2026</div></div><div class="f"><label>Hours *</label><div class="in">2</div></div></div>
+    <span class="btn t">＋ Add extension</span>
+    <table class="t2"><tr><td>04 Nov 2026 — <b>2 hrs</b></td><td style="text-align:right;color:#dc2626">Remove</td></tr><tr><td>19 Nov 2026 — <b>2 hrs</b></td><td style="text-align:right;color:#dc2626">Remove</td></tr></table>
+    <div style="text-align:right"><span class="btn g">Done</span></div>
+   </div></div><div class="cap" style="margin-top:8px">Figure 4b — Add each extension with its date and hours</div>
+ </div>
+</div>
+<div class="tip">✏ <b>Made a mistake?</b> Open the window again and tap <b>Remove</b> next to the wrong extension, then add it correctly.</div>
+
+<h2><span class="n">5</span> Pending hours for compensation (your adjustment balance)</h2>
+<p>This is the number of <b>overtime hours you already have waiting to be compensated</b> from before using this application.</p>
+<ul>
+  <li><b>First time only:</b> type your current pending hours. It is saved as your <b>starting balance</b>.</li>
+  <li><b>Afterwards:</b> the field is locked and shows your balance as kept by the administrator — you do not retype it every month.</li>
+  <li>If your starting balance is wrong, tell the administrator in the chat; they can correct it.</li>
+  <li>Pending hours are <b>never added</b> to the monthly total.</li>
+</ul>
+<div class="shot"><div class="bar"><span>Submit Overtime</span><span></span></div><div class="body">
+ <div class="f hl"><span class="badge">5</span><label>Pending hours for compensation</label><div class="in">30</div><div style="font-size:11px;color:#64748b;margin-top:3px">Enter it once — it becomes your starting balance.</div></div>
+ <div class="f"><label>Remarks</label><div class="in" style="min-height:48px;color:#94a3b8">Anything the approver should know (optional)…</div></div>
+</div></div>
+<div class="cap">Figure 5 — Pending hours and remarks</div>
+
+<h2><span class="n">6</span> Submit and follow your request</h2>
+<p>Review the numbers, then tap <span class="btn g">✓ Submit Overtime</span>. You can come back and tap <b>Update Submission</b> any time until it is reviewed.</p>
+<div class="shot"><div class="bar"><span>Submit Overtime</span><span></span></div><div class="body">
+ <div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:10px">Status: <span class="chip wait">⏳ Awaiting review</span> &nbsp; → &nbsp; <span class="chip ok">✔ Reviewed</span></div>
+ <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px">
+  <b>Administrator feedback — November 2026</b>
+  <table class="t2"><tr><th>Total</th><th>Target</th><th>Regular OT</th><th>Other compensation</th><th>New pending</th></tr>
+  <tr><td>215</td><td>190</td><td>25</td><td>0</td><td>30</td></tr></table>
+ </div>
+ <div style="margin-top:10px;font-size:12px;font-weight:800;color:#475569">💬 Messages</div>
+ <div style="background:#dbeafe;color:#1e3a8a;border-radius:12px;padding:6px 10px;font-size:12px;max-width:70%;margin-top:4px">Please confirm the 19 Nov extension. <small style="display:block;opacity:.7">Administrator</small></div>
+ <div style="background:#ccfbf1;color:#115e59;border-radius:12px;padding:6px 10px;font-size:12px;max-width:70%;margin:4px 0 0 auto">Confirmed, it was approved by my charge person. <small style="display:block;opacity:.7">You</small></div>
+</div></div>
+<div class="cap">Figure 6 — Status, administrator feedback and the message box</div>
+<ul>
+  <li><b>Awaiting review</b> — the administrator has not reviewed it yet.</li>
+  <li><b>Reviewed</b> — you will see: total hours, target, regular OT, other compensation and your <b>new pending</b> balance, plus any note.</li>
+  <li><b>Messages</b> — you can write to the administrator and receive replies. Allow notifications to be alerted (<i>Allow</i> on the banner).</li>
+</ul>
+
+<h2><span class="n">7</span> How your pending hours are calculated</h2>
+<p>After you submit, the administrator compares your <b>total</b> with your <b>monthly target</b> (the hours you must work):</p>
+<div class="eq">
+ <div class="b">215<small>Total worked</small></div><span class="op">−</span>
+ <div class="b">190<small>Monthly target</small></div><span class="op">=</span>
+ <div class="b">25<small>Excess hours</small></div>
+</div>
+<div class="bar2"><div style="background:#1a4f8b;flex:75">Regular overtime — up to 75 hrs (paid)</div><div style="background:#d97706;flex:25">Remaining → added to pending</div></div>
+<ol>
+  <li><b>Regular overtime</b> = the excess, up to <b>75 hours</b>.</li>
+  <li>Anything above 75 hours is <b>added to your pending balance</b>.</li>
+  <li>The administrator can later use your pending balance as <b>business overtime (other compensation)</b> or as <b>leave days</b> (8 hours = 1 day). Each addition or deduction is recorded in your pending history.</li>
+</ol>
+<div class="warn"><b>Example:</b> total 300, target 190 → excess 110 → regular OT 75 → <b>35 hours</b> go to pending. If 40 hours are compensated as business OT, 5 hours are taken from your older pending balance.</div>
+
+<h2><span class="n">?</span> Quick questions</h2>
+<table class="t2">
+ <tr><th style="width:38%">Question</th><th>Answer</th></tr>
+ <tr><td>I forgot an extension.</td><td>Open the month again → <b>＋ Add / view extensions</b> → add it → <b>Update Submission</b>.</td></tr>
+ <tr><td>The administrator deleted my submission.</td><td>It disappears from your list. Submit that month again, or ask in the chat.</td></tr>
+ <tr><td>My pending hours field is locked.</td><td>Normal — your starting balance was already saved. Ask the administrator to correct it if needed.</td></tr>
+ <tr><td>I want to refer to my request later.</td><td>Open <b>My Portal → My Overtime Submissions</b>; it shows <i>Awaiting review</i> or <i>Reviewed</i>.</td></tr>
+ <tr><td>I did not get a notification.</td><td>Allow notifications when asked. On iPhone, first add the app to the Home Screen.</td></tr>
+</table>
+
+<div class="foot">KAMC-WR · Pharmaceutical Care — Overtime Submission user manual.<br>
+This is a non-official site created to facilitate requests, requisitions and documentation. The official records remain the reference.</div>
+</div>
+</body>
+</html>
